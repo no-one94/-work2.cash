@@ -180,3 +180,30 @@ a.card:hover,
     page-break-inside: avoid;
   }
 }
+
+.site-watermark {
+  position: fixed;
+  inset: -50%;
+  z-index: 20;
+  pointer-events: none;
+  user-select: none;
+  background-image: url("/assets/aistudio/watermarked_img_15903319297956985804_1f3ddf8a.webp");
+  background-repeat: repeat;
+  background-size: 136px 136px;
+  background-position: 0 0;
+  transform: rotate(-18deg);
+  opacity: 0.04;
+  mix-blend-mode: multiply;
+}
+
+html.dark .site-watermark {
+  filter: invert(1);
+  mix-blend-mode: screen;
+  opacity: 0.045;
+}
+
+@media print {
+  .site-watermark {
+    display: none !important;
+  }
+}
