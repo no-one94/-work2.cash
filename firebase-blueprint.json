@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "User workspace metadata without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "IncomePlan": {
+      "title": "IncomePlan",
+      "description": "A user's 3-day online earning plan toward a specific expense goal.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "expenseLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "targetAmount": { "type": "number" },
+        "capitalBudget": { "type": "number" },
+        "dailyHours": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "device": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "languageLevel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "payoutMethod": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "safetyReminder": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "planTitle",
+        "expenseLabel",
+        "targetAmount",
+        "capitalBudget",
+        "dailyHours",
+        "device",
+        "languageLevel",
+        "payoutMethod",
+        "summary",
+        "safetyReminder",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlanStep": {
+      "title": "PlanStep",
+      "description": "An actionable step inside a 3-day income plan.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayNumber": { "type": "integer" },
+        "stepOrder": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "platformUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "estimatedMinutes": { "type": "integer" },
+        "expectedEarningUsd": { "type": "number" },
+        "capitalCostUsd": { "type": "number" },
+        "instructions": { "type": "string", "minLength": 1, "maxLength": 2500 },
+        "quickTemplate": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "verificationTip": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "planId",
+        "dayNumber",
+        "stepOrder",
+        "title",
+        "platformName",
+        "platformUrl",
+        "estimatedMinutes",
+        "expectedEarningUsd",
+        "capitalCostUsd",
+        "instructions",
+        "quickTemplate",
+        "verificationTip",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EarningEntry": {
+      "title": "EarningEntry",
+      "description": "A logged earning or small capital expense entry linked to a plan.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["earning", "capital"] },
+        "amountUsd": { "type": "number" },
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "dayNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "planId", "entryType", "amountUsd", "platformName", "note", "dayNumber", "createdAt"]
+    },
+    "CoachMessage": {
+      "title": "CoachMessage",
+      "description": "A step-by-step coaching message stored under a plan.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4500 },
+        "stepTitle": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "planId", "role", "text", "stepTitle", "createdAt"]
+    },
+    "UserAchievement": {
+      "title": "UserAchievement",
+      "description": "An unlocked milestone achievement record owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "achievementId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unlockedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "achievementId", "unlockedAtIso", "createdAt"]
+    },
+    "IdeaBankItem": {
+      "title": "IdeaBankItem",
+      "description": "Curated $0-$5 online earning idea linked to a free certificate learning path.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "categoryEn": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "difficulty": { "type": "string", "enum": ["سهل", "متوسط", "متقدم"] },
+        "difficultyEn": { "type": "string", "enum": ["Easy", "Medium", "Advanced"] },
+        "difficultyLevel": { "type": "integer" },
+        "estimatedEarning": { "type": "object" },
+        "timeRequired": { "type": "object" },
+        "marketDemand": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "marketDemandScore": { "type": "integer" },
+        "requiredSkills": { "type": "array" },
+        "platforms": { "type": "array" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "descriptionEn": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "exampleGig": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "exampleGigEn": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "freeLearningPath": { "type": "object" },
+        "successTips": { "type": "array" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "isActive": { "type": "boolean" },
+        "viewsCount": { "type": "integer" }
+      },
+      "required": [
+        "id",
+        "title",
+        "titleEn",
+        "category",
+        "categoryEn",
+        "difficulty",
+        "difficultyEn",
+        "difficultyLevel",
+        "estimatedEarning",
+        "timeRequired",
+        "marketDemand",
+        "marketDemandScore",
+        "requiredSkills",
+        "platforms",
+        "description",
+        "descriptionEn",
+        "exampleGig",
+        "exampleGigEn",
+        "freeLearningPath",
+        "successTips",
+        "tags",
+        "createdAt",
+        "isActive",
+        "viewsCount"
+      ]
+    },
+    "BuddyCheckin": {
+      "title": "BuddyCheckin",
+      "description": "Public non-PII accountability buddy pledge, profile review request, or mentor offer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "postType": { "type": "string", "enum": ["buddy_goal", "mentor_offer", "review_request"] },
+        "skillFocus": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "goalText": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "commitmentDays": { "type": "integer" },
+        "certificateBadge": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "postType",
+        "skillFocus",
+        "goalText",
+        "commitmentDays",
+        "certificateBadge",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BuddyPair": {
+      "title": "BuddyPair",
+      "description": "Accountability buddy pairing document linking two verified members toward a shared earning goal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user1Id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user1Name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "user1Avatar": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "user2Id": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "user2Name": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "user2Avatar": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "sharedGoal": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["searching", "active", "completed", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastActive": { "type": "string", "format": "date-time" },
+        "user1Progress": { "type": "object" },
+        "user2Progress": { "type": "object" }
+      },
+      "required": [
+        "id",
+        "user1Id",
+        "user1Name",
+        "user1Avatar",
+        "user2Id",
+        "user2Name",
+        "user2Avatar",
+        "sharedGoal",
+        "status",
+        "createdAt",
+        "lastActive",
+        "user1Progress",
+        "user2Progress"
+      ]
+    },
+    "BuddyPairMessage": {
+      "title": "BuddyPairMessage",
+      "description": "Private real-time encouragement message inside a BuddyPair subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "isRead": { "type": "boolean" }
+      },
+      "required": ["id", "senderId", "senderName", "text", "timestamp", "isRead"]
+    },
+    "BuddyReport": {
+      "title": "BuddyReport",
+      "description": "Safety incident report filed by a buddy pair participant.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pairId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "pairId", "reason", "details", "createdAt"]
+    },
+    "UserBadges": {
+      "title": "UserBadges",
+      "description": "Gamification badges summary, points, level, and streak tracking owned by a single user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "badges": { "type": "array" },
+        "totalPoints": { "type": "integer" },
+        "level": { "type": "integer" },
+        "levelName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "certificatesCount": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "badges",
+        "totalPoints",
+        "level",
+        "levelName",
+        "certificatesCount",
+        "streakDays",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "User workspace root document"
+    },
+    "/users/{userId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/IncomePlan" },
+      "description": "3-day online earning plans owned by the user"
+    },
+    "/users/{userId}/plans/{planId}/steps/{stepId}": {
+      "schema": { "$ref": "#/entities/PlanStep" },
+      "description": "Ordered actionable steps within a 3-day plan"
+    },
+    "/users/{userId}/plans/{planId}/earnings/{entryId}": {
+      "schema": { "$ref": "#/entities/EarningEntry" },
+      "description": "Logged earnings and capital spend entries for a plan"
+    },
+    "/users/{userId}/plans/{planId}/coachMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CoachMessage" },
+      "description": "Persistent step-by-step coach Q&A messages for a plan"
+    },
+    "/users/{userId}/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/UserAchievement" },
+      "description": "Unlocked user achievements synced across devices"
+    },
+    "/ideasBank/{ideaId}": {
+      "schema": { "$ref": "#/entities/IdeaBankItem" },
+      "description": "Curated $0-$5 online earning ideas and free certificate paths (admin-managed write, public active read)"
+    },
+    "/buddyCheckins/{checkinId}": {
+      "schema": { "$ref": "#/entities/BuddyCheckin" },
+      "description": "Accountability buddy pledges and mentor offers for signed-in community members"
+    },
+    "/buddyPairs/{pairId}": {
+      "schema": { "$ref": "#/entities/BuddyPair" },
+      "description": "Active or searching accountability buddy pairs sharing a goal"
+    },
+    "/buddyPairs/{pairId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/BuddyPairMessage" },
+      "description": "Private chat messages restricted strictly to the two participants in the parent buddy pair"
+    },
+    "/buddyReports/{reportId}": {
+      "schema": { "$ref": "#/entities/BuddyReport" },
+      "description": "Confidential safety reports filed by buddy pair participants (admin-only read)"
+    },
+    "/userBadges/{userId}": {
+      "schema": { "$ref": "#/entities/UserBadges" },
+      "description": "Gamification badges, totalPoints, level, and streak progress per user"
+    }
+  }
+}

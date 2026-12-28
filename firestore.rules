@@ -1,0 +1,586 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mooliemat@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncomePlan(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'planTitle', 'expenseLabel', 'targetAmount', 'capitalBudget',
+          'dailyHours', 'device', 'languageLevel', 'payoutMethod', 'summary',
+          'safetyReminder', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'planTitle', 'expenseLabel', 'targetAmount', 'capitalBudget',
+          'dailyHours', 'device', 'languageLevel', 'payoutMethod', 'summary',
+          'safetyReminder', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.planTitle is string && data.planTitle.size() >= 1 && data.planTitle.size() <= 160
+        && data.expenseLabel is string && data.expenseLabel.size() >= 1 && data.expenseLabel.size() <= 160
+        && (data.targetAmount is int || data.targetAmount is float) && data.targetAmount >= 5 && data.targetAmount <= 5000
+        && (data.capitalBudget is int || data.capitalBudget is float) && data.capitalBudget >= 0 && data.capitalBudget <= 5
+        && data.dailyHours is string && data.dailyHours.size() >= 1 && data.dailyHours.size() <= 80
+        && data.device is string && data.device.size() >= 1 && data.device.size() <= 80
+        && data.languageLevel is string && data.languageLevel.size() >= 1 && data.languageLevel.size() <= 80
+        && data.payoutMethod is string && data.payoutMethod.size() >= 1 && data.payoutMethod.size() <= 80
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2500
+        && data.safetyReminder is string && data.safetyReminder.size() >= 1 && data.safetyReminder.size() <= 1200
+        && data.status is string && data.status in ['active', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlanStep(data, userId, planId) {
+      return data.keys().hasAll([
+          'ownerId', 'planId', 'dayNumber', 'stepOrder', 'title',
+          'platformName', 'platformUrl', 'estimatedMinutes', 'expectedEarningUsd',
+          'capitalCostUsd', 'instructions', 'quickTemplate', 'verificationTip',
+          'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'planId', 'dayNumber', 'stepOrder', 'title',
+          'platformName', 'platformUrl', 'estimatedMinutes', 'expectedEarningUsd',
+          'capitalCostUsd', 'instructions', 'quickTemplate', 'verificationTip',
+          'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.planId is string && data.planId == planId && isValidId(data.planId)
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 3
+        && data.stepOrder is int && data.stepOrder >= 0 && data.stepOrder <= 50
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120
+        && data.platformUrl is string && data.platformUrl.size() >= 1 && data.platformUrl.size() <= 300
+        && data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 1440
+        && (data.expectedEarningUsd is int || data.expectedEarningUsd is float) && data.expectedEarningUsd >= 0 && data.expectedEarningUsd <= 5000
+        && (data.capitalCostUsd is int || data.capitalCostUsd is float) && data.capitalCostUsd >= 0 && data.capitalCostUsd <= 5
+        && data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 2500
+        && data.quickTemplate is string && data.quickTemplate.size() <= 2000
+        && data.verificationTip is string && data.verificationTip.size() <= 1000
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEarningEntry(data, userId, planId) {
+      return data.keys().hasAll([
+          'ownerId', 'planId', 'entryType', 'amountUsd', 'platformName',
+          'note', 'dayNumber', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'planId', 'entryType', 'amountUsd', 'platformName',
+          'note', 'dayNumber', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.planId is string && data.planId == planId && isValidId(data.planId)
+        && data.entryType is string && data.entryType in ['earning', 'capital']
+        && (data.amountUsd is int || data.amountUsd is float) && data.amountUsd > 0 && data.amountUsd <= 5000
+        && data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120
+        && data.note is string && data.note.size() <= 300
+        && data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 3
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCoachMessage(data, userId, planId) {
+      return data.keys().hasAll(['ownerId', 'planId', 'role', 'text', 'stepTitle', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'planId', 'role', 'text', 'stepTitle', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.planId is string && data.planId == planId && isValidId(data.planId)
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 4500
+        && data.stepTitle is string && data.stepTitle.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserAchievement(data, userId, achievementId) {
+      return data.keys().hasAll(['ownerId', 'achievementId', 'unlockedAtIso', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'achievementId', 'unlockedAtIso', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.achievementId is string && data.achievementId == achievementId && data.achievementId.size() >= 1 && data.achievementId.size() <= 64 && data.achievementId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.unlockedAtIso is string && data.unlockedAtIso.size() >= 1 && data.unlockedAtIso.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserBadges(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'badges', 'totalPoints', 'level', 'levelName',
+          'certificatesCount', 'streakDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'badges', 'totalPoints', 'level', 'levelName',
+          'certificatesCount', 'streakDays', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.badges is list && data.badges.size() <= 20
+        && (data.badges.size() == 0 || (
+          data.badges[0] is map
+          && data.badges[0].keys().hasAll(['id', 'name', 'nameEn', 'description', 'icon', 'earnedAt', 'category'])
+          && data.badges[0].id is string
+          && data.badges[0].earnedAt is string
+        ))
+        && data.totalPoints is int && data.totalPoints >= 0 && data.totalPoints <= 10000
+        && data.level is int && data.level >= 1 && data.level <= 20
+        && data.levelName is string && data.levelName.size() >= 1 && data.levelName.size() <= 80
+        && data.certificatesCount is int && data.certificatesCount >= 0 && data.certificatesCount <= 100
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIdeaBankItem(data, ideaId) {
+      return data.keys().hasAll([
+          'id', 'title', 'titleEn', 'category', 'categoryEn', 'difficulty', 'difficultyEn',
+          'difficultyLevel', 'estimatedEarning', 'timeRequired', 'marketDemand', 'marketDemandScore',
+          'requiredSkills', 'platforms', 'description', 'descriptionEn', 'exampleGig', 'exampleGigEn',
+          'freeLearningPath', 'successTips', 'tags', 'createdAt', 'isActive', 'viewsCount'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleEn', 'category', 'categoryEn', 'difficulty', 'difficultyEn',
+          'difficultyLevel', 'estimatedEarning', 'timeRequired', 'marketDemand', 'marketDemandScore',
+          'requiredSkills', 'platforms', 'description', 'descriptionEn', 'exampleGig', 'exampleGigEn',
+          'freeLearningPath', 'successTips', 'tags', 'createdAt', 'isActive', 'viewsCount'
+        ])
+        && data.id is string && data.id == ideaId && data.id.size() >= 1 && data.id.size() <= 64 && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.categoryEn is string && data.categoryEn.size() >= 1 && data.categoryEn.size() <= 60
+        && data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 30
+        && data.difficultyEn is string && data.difficultyEn in ['Easy', 'Medium', 'Advanced']
+        && data.difficultyLevel is int && data.difficultyLevel >= 1 && data.difficultyLevel <= 3
+        && data.estimatedEarning is map
+        && data.estimatedEarning.keys().hasAll(['min', 'max', 'currency'])
+        && data.estimatedEarning.keys().hasOnly(['min', 'max', 'currency'])
+        && data.timeRequired is map
+        && data.timeRequired.keys().hasAll(['min', 'max', 'unit'])
+        && data.timeRequired.keys().hasOnly(['min', 'max', 'unit'])
+        && data.marketDemand is string && data.marketDemand.size() >= 1 && data.marketDemand.size() <= 40
+        && data.marketDemandScore is int && data.marketDemandScore >= 1 && data.marketDemandScore <= 5
+        && data.requiredSkills is list && data.requiredSkills.size() >= 1 && data.requiredSkills.size() <= 12 && data.requiredSkills[0] is string
+        && data.platforms is list && data.platforms.size() >= 1 && data.platforms.size() <= 12 && data.platforms[0] is string
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1200
+        && data.descriptionEn is string && data.descriptionEn.size() >= 1 && data.descriptionEn.size() <= 1200
+        && data.exampleGig is string && data.exampleGig.size() >= 1 && data.exampleGig.size() <= 300
+        && data.exampleGigEn is string && data.exampleGigEn.size() >= 1 && data.exampleGigEn.size() <= 300
+        && data.freeLearningPath is map
+        && data.freeLearningPath.keys().hasAll(['courseTitle', 'courseTitleEn', 'platform', 'url', 'duration', 'certificateAvailable', 'isFree'])
+        && data.freeLearningPath.keys().hasOnly(['courseTitle', 'courseTitleEn', 'platform', 'url', 'duration', 'certificateAvailable', 'certificateUrl', 'isFree'])
+        && data.freeLearningPath.isFree == true
+        && data.successTips is list && data.successTips.size() >= 1 && data.successTips.size() <= 10 && data.successTips[0] is string
+        && data.tags is list && data.tags.size() >= 1 && data.tags.size() <= 12 && data.tags[0] is string
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+        && data.isActive is bool
+        && data.viewsCount is int && data.viewsCount >= 0;
+    }
+
+    function isValidBuddyCheckin(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'postType', 'skillFocus', 'goalText',
+          'commitmentDays', 'certificateBadge', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'postType', 'skillFocus', 'goalText',
+          'commitmentDays', 'certificateBadge', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.postType is string && data.postType in ['buddy_goal', 'mentor_offer', 'review_request']
+        && data.skillFocus is string && data.skillFocus.size() >= 1 && data.skillFocus.size() <= 100
+        && data.goalText is string && data.goalText.size() >= 5 && data.goalText.size() <= 500
+        && data.commitmentDays is int && data.commitmentDays >= 1 && data.commitmentDays <= 30
+        && data.certificateBadge is string && data.certificateBadge.size() <= 120
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProgressMap(prog) {
+      return prog is map
+        && prog.keys().hasAll(['currentAmount', 'targetAmount', 'completedTasks'])
+        && prog.keys().hasOnly(['currentAmount', 'targetAmount', 'completedTasks'])
+        && (prog.currentAmount is int || prog.currentAmount is float) && prog.currentAmount >= 0 && prog.currentAmount <= 5000
+        && (prog.targetAmount is int || prog.targetAmount is float) && prog.targetAmount >= 5 && prog.targetAmount <= 5000
+        && prog.completedTasks is int && prog.completedTasks >= 0 && prog.completedTasks <= 500;
+    }
+
+    function isValidBuddyPair(data, pairId) {
+      return data.keys().hasAll([
+          'id', 'user1Id', 'user1Name', 'user1Avatar', 'user2Id', 'user2Name', 'user2Avatar',
+          'sharedGoal', 'status', 'createdAt', 'lastActive', 'user1Progress', 'user2Progress'
+        ])
+        && data.keys().hasOnly([
+          'id', 'user1Id', 'user1Name', 'user1Avatar', 'user2Id', 'user2Name', 'user2Avatar',
+          'sharedGoal', 'status', 'createdAt', 'lastActive', 'user1Progress', 'user2Progress'
+        ])
+        && data.id is string && data.id == pairId && isValidId(data.id)
+        && data.user1Id is string && isValidId(data.user1Id)
+        && data.user1Name is string && data.user1Name.size() >= 1 && data.user1Name.size() <= 80
+        && data.user1Avatar is string && data.user1Avatar.size() <= 400
+        && data.user2Id is string && data.user2Id.size() <= 128
+        && data.user2Name is string && data.user2Name.size() <= 80
+        && data.user2Avatar is string && data.user2Avatar.size() <= 400
+        && data.sharedGoal is string && data.sharedGoal.size() >= 3 && data.sharedGoal.size() <= 200
+        && data.status is string && data.status in ['searching', 'active', 'completed', 'archived']
+        && data.createdAt is timestamp
+        && data.lastActive is timestamp
+        && isValidProgressMap(data.user1Progress)
+        && isValidProgressMap(data.user2Progress);
+    }
+
+    function isValidBuddyPairMessage(data, messageId) {
+      return data.keys().hasAll(['id', 'senderId', 'senderName', 'text', 'timestamp', 'isRead'])
+        && data.keys().hasOnly(['id', 'senderId', 'senderName', 'text', 'timestamp', 'isRead'])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.timestamp is timestamp
+        && data.isRead is bool;
+    }
+
+    function isValidBuddyReport(data) {
+      return data.keys().hasAll(['reporterId', 'pairId', 'reason', 'details', 'createdAt'])
+        && data.keys().hasOnly(['reporterId', 'pairId', 'reason', 'details', 'createdAt'])
+        && data.reporterId is string && isValidId(data.reporterId)
+        && data.pairId is string && isValidId(data.pairId)
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120
+        && data.details is string && data.details.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    match /ideasBank/{ideaId} {
+      allow get: if isValidId(ideaId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(ideaId)
+        && isValidIdeaBankItem(incoming(), ideaId);
+      allow update: if isAdmin()
+        && isValidId(ideaId)
+        && isValidIdeaBankItem(incoming(), ideaId)
+        && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(ideaId);
+    }
+
+    match /buddyCheckins/{checkinId} {
+      allow get: if isValidId(checkinId) && isSignedIn() && (existing().isActive == true || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && existing().isActive == true;
+      allow create: if isVerifiedUser()
+        && isValidId(checkinId)
+        && isValidBuddyCheckin(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(checkinId)
+        && isValidBuddyCheckin(incoming())
+        && (
+          isAdmin()
+          || (
+            incoming().ownerId == existing().ownerId
+            && existing().ownerId == request.auth.uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['goalText', 'isActive', 'certificateBadge', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(checkinId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    match /buddyPairs/{pairId} {
+      allow get: if isValidId(pairId) && isSignedIn() && (
+        existing().user1Id == request.auth.uid
+        || existing().user2Id == request.auth.uid
+        || existing().status == 'searching'
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().user1Id == request.auth.uid
+        || existing().user2Id == request.auth.uid
+        || existing().status == 'searching'
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidBuddyPair(incoming(), pairId)
+        && incoming().user1Id == request.auth.uid
+        && incoming().user2Id == ''
+        && incoming().user2Name == ''
+        && incoming().user2Avatar == ''
+        && incoming().status == 'searching'
+        && incoming().createdAt == request.time
+        && incoming().lastActive == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(pairId)
+        && isValidBuddyPair(incoming(), pairId)
+        && incoming().id == existing().id
+        && incoming().user1Id == existing().user1Id
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            !(existing().status in ['completed', 'archived'])
+            && incoming().lastActive == request.time
+            && (
+              (
+                existing().status == 'searching'
+                && existing().user1Id != request.auth.uid
+                && incoming().user2Id == request.auth.uid
+                && isValidId(incoming().user2Id)
+                && incoming().user2Name.size() >= 1
+                && incoming().status == 'active'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['user2Id', 'user2Name', 'user2Avatar', 'user2Progress', 'status', 'lastActive'])
+              )
+              || (
+                existing().status == 'active'
+                && existing().user1Id == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['user1Progress', 'lastActive'])
+              )
+              || (
+                existing().status == 'active'
+                && existing().user2Id == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['user2Progress', 'lastActive'])
+              )
+              || (
+                existing().status == 'active'
+                && (existing().user1Id == request.auth.uid || existing().user2Id == request.auth.uid)
+                && incoming().status in ['completed', 'archived']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastActive'])
+              )
+            )
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(pairId)
+        && (isAdmin() || (existing().status == 'searching' && existing().user1Id == request.auth.uid));
+
+      match /messages/{messageId} {
+        allow get: if isValidId(pairId) && isValidId(messageId) && isSignedIn() && (
+          isAdmin()
+          || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user1Id == request.auth.uid
+          || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user2Id == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          isAdmin()
+          || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user1Id == request.auth.uid
+          || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user2Id == request.auth.uid
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(pairId)
+          && isValidId(messageId)
+          && isValidBuddyPairMessage(incoming(), messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().timestamp == request.time
+          && get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.status == 'active'
+          && (
+            get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user1Id == request.auth.uid
+            || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user2Id == request.auth.uid
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(pairId)
+          && isValidId(messageId)
+          && isValidBuddyPairMessage(incoming(), messageId)
+          && incoming().id == existing().id
+          && incoming().senderId == existing().senderId
+          && incoming().senderName == existing().senderName
+          && incoming().text == existing().text
+          && incoming().timestamp == existing().timestamp
+          && existing().senderId != request.auth.uid
+          && incoming().isRead == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          && (
+            get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user1Id == request.auth.uid
+            || get(/databases/$(database)/documents/buddyPairs/$(pairId)).data.user2Id == request.auth.uid
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(pairId)
+          && isValidId(messageId)
+          && (isAdmin() || existing().senderId == request.auth.uid);
+      }
+    }
+
+    match /buddyReports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidBuddyReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/buddyPairs/$(incoming().pairId))
+        && (
+          get(/databases/$(database)/documents/buddyPairs/$(incoming().pairId)).data.user1Id == request.auth.uid
+          || get(/databases/$(database)/documents/buddyPairs/$(incoming().pairId)).data.user2Id == request.auth.uid
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /userBadges/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserBadges(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserBadges(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /plans/{planId} {
+        allow get: if isValidId(userId) && isValidId(planId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(planId)
+          && isOwner(userId)
+          && isValidIncomePlan(incoming(), userId)
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(planId)
+          && isOwner(userId)
+          && isValidIncomePlan(incoming(), userId)
+          && existing().status != 'completed'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            || (incoming().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['planTitle', 'expenseLabel', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(planId) && isOwner(userId);
+
+        match /steps/{stepId} {
+          allow get: if isValidId(userId) && isValidId(planId) && isValidId(stepId) && isOwner(userId);
+          allow list: if isOwner(userId) && existing().ownerId == request.auth.uid && existing().planId == planId;
+          allow create: if isVerifiedUser()
+            && isValidId(userId) && isValidId(planId) && isValidId(stepId)
+            && isOwner(userId)
+            && isValidPlanStep(incoming(), userId, planId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/plans/$(planId))
+            && getAfter(/databases/$(database)/documents/users/$(userId)/plans/$(planId)).data.ownerId == request.auth.uid;
+          allow update: if isVerifiedUser()
+            && isValidId(userId) && isValidId(planId) && isValidId(stepId)
+            && isOwner(userId)
+            && isValidPlanStep(incoming(), userId, planId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().planId == existing().planId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt'])
+            && get(/databases/$(database)/documents/users/$(userId)/plans/$(planId)).data.status != 'completed';
+          allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(planId) && isValidId(stepId) && isOwner(userId);
+        }
+
+        match /earnings/{entryId} {
+          allow get: if isValidId(userId) && isValidId(planId) && isValidId(entryId) && isOwner(userId);
+          allow list: if isOwner(userId) && existing().ownerId == request.auth.uid && existing().planId == planId;
+          allow create: if isVerifiedUser()
+            && isValidId(userId) && isValidId(planId) && isValidId(entryId)
+            && isOwner(userId)
+            && isValidEarningEntry(incoming(), userId, planId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/plans/$(planId))
+            && get(/databases/$(database)/documents/users/$(userId)/plans/$(planId)).data.ownerId == request.auth.uid;
+          allow update: if false;
+          allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(planId) && isValidId(entryId) && isOwner(userId);
+        }
+
+        match /coachMessages/{messageId} {
+          allow get: if isValidId(userId) && isValidId(planId) && isValidId(messageId) && isOwner(userId);
+          allow list: if isOwner(userId) && existing().ownerId == request.auth.uid && existing().planId == planId;
+          allow create: if isVerifiedUser()
+            && isValidId(userId) && isValidId(planId) && isValidId(messageId)
+            && isOwner(userId)
+            && isValidCoachMessage(incoming(), userId, planId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/plans/$(planId))
+            && get(/databases/$(database)/documents/users/$(userId)/plans/$(planId)).data.ownerId == request.auth.uid;
+          allow update: if false;
+          allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(planId) && isValidId(messageId) && isOwner(userId);
+        }
+      }
+
+      match /achievements/{achievementId} {
+        allow get: if isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId) && isValidId(achievementId)
+          && isOwner(userId)
+          && isValidUserAchievement(incoming(), userId, achievementId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(achievementId) && isOwner(userId);
+      }
+    }
+  }
+}

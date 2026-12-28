@@ -1,0 +1,78 @@
+export type Language = "ar" | "en";
+
+export const translations = {
+  ar: {
+    appName: "ساعدني",
+    tagline: "خطط عملية موثوقة للكسب أونلاين",
+    tabs: {
+      dashboard: "لوحة التحكم",
+      plan: "خطتي اليومية",
+      directory: "دليل المواقع",
+      skills: "مسار المهارات",
+      ledger: "سجل الأرباح",
+      calculator: "حاسبة الهدف",
+      studios: "الاستوديوهات",
+      assistant: "المساعد الذكي",
+    },
+    dashboard: {
+      welcome: "أهلاً بك",
+      todayGoal: "هدف اليوم",
+      totalEarned: "إجمالي الأرباح",
+      remaining: "المتبقي",
+      progress: "نسبة الإنجاز",
+      quickActions: "إجراءات سريعة",
+      newPlan: "خطة جديدة",
+      logEarning: "تسجيل ربح",
+      skillsPath: "مسار المهارات",
+      askCoach: "اسأل المرشد",
+      recentActivity: "النشاط الأخير",
+      achievements: "الإنجازات",
+    },
+    common: {
+      save: "حفظ",
+      cancel: "إلغاء",
+      delete: "حذف",
+      loading: "جارٍ التحميل...",
+      signIn: "تسجيل الدخول",
+      signOut: "تسجيل الخروج",
+    },
+  },
+  en: {
+    appName: "Help me",
+    tagline: "Reliable 3-day action plans to earn online",
+    tabs: {
+      dashboard: "Dashboard",
+      plan: "Daily Plan",
+      directory: "Platforms",
+      skills: "Skills",
+      ledger: "Earnings",
+      calculator: "Planner",
+      studios: "Studios",
+      assistant: "Assistant",
+    },
+    dashboard: {
+      welcome: "Welcome",
+      todayGoal: "Today's Goal",
+      totalEarned: "Total Earnings",
+      remaining: "Remaining",
+      progress: "Completion",
+      quickActions: "Quick Actions",
+      newPlan: "New Plan",
+      logEarning: "Log Earning",
+      skillsPath: "Skills Path",
+      askCoach: "Ask Coach",
+      recentActivity: "Recent Activity",
+      achievements: "Achievements",
+    },
+    common: {
+      save: "Save",
+      cancel: "Cancel",
+      delete: "Delete",
+      loading: "Loading...",
+      signIn: "Sign In",
+      signOut: "Sign Out",
+    },
+  },
+} as const;
+
+export type TranslationsDict = typeof translations.ar;

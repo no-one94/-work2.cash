@@ -1,0 +1,6 @@
+{
+  "name": "ساعدني — خطة العمل السريع",
+  "description": "منصة ذكية لمساعدتك على كسب مصاريفك أونلاين خلال 3 أيام برأس مال من 0 إلى 5 دولارات عبر مواقع موثوقة ومتابعتك خطوة بخطوة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
