@@ -1,6 +1,18 @@
 export const SCAM_SHIELD_KEYWORDS: string[] = [
-  "رسوم",
-  "تفعيل",
+  "رسوم تفعيل",
+  "رسوم التفعيل",
+  "رسوم تسجيل",
+  "رسوم التسجيل",
+  "رسوم مسبقة",
+  "رسوم لفتح السحب",
+  "رسوم قبل السحب",
+  "رسوم فتح حساب",
+  "ادفع رسوم",
+  "دفع رسوم",
+  "تفعيل السحب",
+  "تفعيل للسحب",
+  "دفع لتفعيل",
+  "تفعيل حساب مدفوع",
   "مشاهدة فيديوهات",
   "مشاهدة الفيديو",
   "مشاهدة إعلانات",
@@ -9,22 +21,32 @@ export const SCAM_SHIELD_KEYWORDS: string[] = [
   "هل الموقع حقيقي",
   "احتيال",
   "نصب",
+  "نصّاب",
   "دفع مسبق",
   "ربح من مشاهدة",
-  "مشاركة رابط",
-  "مشاركة الروابط",
+  "ربح من مشاركة رابط",
+  "الربح من مشاركة رابط",
+  "الربح من مشاركة الروابط",
+  "مقابل مشاركة رابط",
+  "مقابل مشاركة الروابط",
+  "مشاهدات الرابط",
+  "مشاهدة الرابط",
   "النقر على إعلانات",
   "ضغط إعلانات",
   "ترقية حساب",
   "شحن رصيد",
   "إيداع مبلغ",
   "scam",
+  "ponzi",
+  "pyramid scheme",
   "activation fee",
+  "registration fee",
   "watch videos",
   "copy paste",
   "is this real",
   "legit",
   "pay to withdraw",
+  "upfront fee",
   "ulio",
   "dropmax",
   "capafy",
@@ -40,6 +62,16 @@ export const SCAM_SHIELD_KEYWORDS: string[] = [
   "45 ثانية",
   "2000$",
 ];
+
+function matchesKeyword(normalizedText: string, keyword: string): boolean {
+  const kw = keyword.toLowerCase();
+  // Use word boundaries for short ASCII tokens to avoid substring false positives
+  if (/^[a-z0-9]+$/.test(kw) && kw.length <= 6) {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${escaped}\\b`, "i").test(normalizedText);
+  }
+  return normalizedText.includes(kw);
+}
 
 export const GOLDEN_SCAM_RULES: Array<{ title: string; rule: string }> = [
   {
@@ -65,9 +97,7 @@ export function detectScamShieldKeywords(text: string): {
     return { triggered: false, matchedKeywords: [] };
   }
 
-  const matched = SCAM_SHIELD_KEYWORDS.filter((kw) =>
-    normalized.includes(kw.toLowerCase())
-  );
+  const matched = SCAM_SHIELD_KEYWORDS.filter((kw) => matchesKeyword(normalized, kw));
 
   return {
     triggered: matched.length > 0,

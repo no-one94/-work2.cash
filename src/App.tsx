@@ -50,6 +50,7 @@ import { buildPersonalized3DayPlan, generateCoachGuidanceReply } from "./service
 import {
   consumeDailyAiQuota,
   getCachedAiResponse,
+  getDailyAiQuota,
   setCachedAiResponse,
 } from "./utils/aiQuota";
 import {
@@ -173,6 +174,8 @@ function AppShell() {
   >(() => loadLocalAchievements());
   const [achievementToast, setAchievementToast] = useState<AchievementDefinition | null>(null);
   const achievementsHydratedRef = useRef(false);
+  const activePlanIdRef = useRef<string | null>(activePlanId);
+  activePlanIdRef.current = activePlanId;
 
   const [activeDay, setActiveDay] = useState<number>(1);
   const [pinnedStep, setPinnedStep] = useState<StoredStep | null>(null);
@@ -497,6 +500,7 @@ function AppShell() {
 
   const handleSendCoachMessage = async (question: string) => {
     if (!activePlan) return;
+    const targetPlanId = activePlan.id;
     setIsSendingCoach(true);
     setCoachError(null);
 
@@ -508,36 +512,34 @@ function AppShell() {
         .reduce((sum, e) => sum + e.amountUsd, 0);
 
       let replyText = "";
-      const cacheKey = `coach_${activePlan.id}_${pinnedStep?.id ?? "none"}_${question.trim().toLowerCase()}`;
+      const cacheKey = `coach_${targetPlanId}_${pinnedStep?.id ?? "none"}_${question.trim().toLowerCase()}`;
       const cached = getCachedAiResponse(cacheKey);
 
       if (cached) {
         replyText = cached;
-      } else {
-        const quota = consumeDailyAiQuota();
-        if (quota.allowed) {
-          try {
-            const res = await fetch("/api/coach/assist", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                goalSummary: `${activePlan.planTitle} | الهدف: $${activePlan.targetAmount} | المنجز: ${completedCount}/${steps.length} خطوة | المحصّل: $${earnedSum}`,
-                currentStep: pinnedStep
-                  ? `${pinnedStep.title} (${pinnedStep.platformName}): ${pinnedStep.instructions}`
-                  : "",
-                userQuestion: question,
-                coachContext,
-                chatHistory: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
-              }),
-            });
-            const data = (await res.json().catch(() => ({}))) as { reply?: string };
-            if (res.ok && data.reply) {
-              replyText = data.reply;
-              setCachedAiResponse(cacheKey, replyText);
-            }
-          } catch {
-            // Fall back to deterministic contextual coach reply below
+      } else if (getDailyAiQuota().remaining > 0) {
+        try {
+          const res = await fetch("/api/coach/assist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              goalSummary: `${activePlan.planTitle} | الهدف: $${activePlan.targetAmount} | المنجز: ${completedCount}/${steps.length} خطوة | المحصّل: $${earnedSum}`,
+              currentStep: pinnedStep
+                ? `${pinnedStep.title} (${pinnedStep.platformName}): ${pinnedStep.instructions}`
+                : "",
+              userQuestion: question,
+              coachContext,
+              chatHistory: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+            }),
+          });
+          const data = (await res.json().catch(() => ({}))) as { reply?: string };
+          if (res.ok && data.reply) {
+            replyText = data.reply;
+            consumeDailyAiQuota();
+            setCachedAiResponse(cacheKey, replyText);
           }
+        } catch {
+          // Fall back to deterministic contextual coach reply below
         }
       }
 
@@ -553,32 +555,37 @@ function AppShell() {
       }
 
       if (isCloudPlan && user) {
-        const userMsg = await saveCoachMessage(user.uid, activePlan.id, {
+        const userMsg = await saveCoachMessage(user.uid, targetPlanId, {
           role: "user",
           text: question,
           stepTitle,
         });
-        const aiMsg = await saveCoachMessage(user.uid, activePlan.id, {
+        const aiMsg = await saveCoachMessage(user.uid, targetPlanId, {
           role: "assistant",
           text: replyText,
           stepTitle,
         });
-        setMessages((prev) => [...prev, userMsg, aiMsg]);
+        if (activePlanIdRef.current === targetPlanId) {
+          setMessages((prev) => [...prev, userMsg, aiMsg]);
+        }
       } else {
-        const userMsg = saveLocalCoachMessage(activePlan.id, {
+        const userMsg = saveLocalCoachMessage(targetPlanId, {
           role: "user",
           text: question,
           stepTitle,
         });
-        const aiMsg = saveLocalCoachMessage(activePlan.id, {
+        const aiMsg = saveLocalCoachMessage(targetPlanId, {
           role: "assistant",
           text: replyText,
           stepTitle,
         });
-        setMessages((prev) => [...prev, userMsg, aiMsg]);
+        if (activePlanIdRef.current === targetPlanId) {
+          setMessages((prev) => [...prev, userMsg, aiMsg]);
+        }
       }
     } catch (err) {
       setCoachError(err instanceof Error ? err.message : "تعذر حفظ الرسالة.");
+      throw err;
     } finally {
       setIsSendingCoach(false);
     }

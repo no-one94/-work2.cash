@@ -2,6 +2,7 @@ const QUOTA_STORAGE_KEY = "saedni_ai_daily_quota_v1";
 const CACHE_STORAGE_KEY = "saedni_ai_response_cache_v1";
 
 export const DAILY_AI_LIMIT = 15;
+export const AI_QUOTA_UPDATED_EVENT = "saedni-ai-quota-updated";
 
 interface DailyQuotaState {
   date: string;
@@ -46,6 +47,7 @@ export function consumeDailyAiQuota(): { allowed: boolean; remaining: number } {
       QUOTA_STORAGE_KEY,
       JSON.stringify({ date: today, used: nextUsed } satisfies DailyQuotaState)
     );
+    window.dispatchEvent(new CustomEvent(AI_QUOTA_UPDATED_EVENT));
   } catch {
     // ignore storage quota errors
   }

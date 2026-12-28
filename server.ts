@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
+import { detectScamShieldKeywords } from "./src/utils/scamShield";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +51,12 @@ function formatServerAiError(error: unknown, fallbackMessage: string): { status:
     return {
       status: 429,
       message: "تم تجاوز حد الاستخدام المسموح حالياً. يرجى الانتظار قليلاً أو مراجعة المفتاح في Settings > Secrets.",
+    };
+  }
+  if (raw.includes("NOT_FOUND") || raw.includes("404")) {
+    return {
+      status: 404,
+      message: "تعذر الوصول إلى نموذج الذكاء الاصطناعي المطلوب حالياً. يرجى المحاولة لاحقاً.",
     };
   }
   return { status: 500, message: raw || fallbackMessage };
@@ -313,53 +320,8 @@ function buildContextualCoachBlock(rawCtx?: RawCoachContext | null): string {
 `;
 }
 
-const SCAM_SHIELD_KEYWORDS = [
-  "رسوم",
-  "تفعيل",
-  "مشاهدة فيديوهات",
-  "مشاهدة الفيديو",
-  "مشاهدة إعلانات",
-  "نسخ ولصق",
-  "هل هذا موقع حقيقي",
-  "هل الموقع حقيقي",
-  "احتيال",
-  "نصب",
-  "دفع مسبق",
-  "ربح من مشاهدة",
-  "مشاركة رابط",
-  "مشاركة الروابط",
-  "النقر على إعلانات",
-  "ضغط إعلانات",
-  "ترقية حساب",
-  "شحن رصيد",
-  "إيداع مبلغ",
-  "scam",
-  "activation fee",
-  "watch videos",
-  "copy paste",
-  "is this real",
-  "legit",
-  "pay to withdraw",
-  "ulio",
-  "dropmax",
-  "capafy",
-  "linktutor",
-  "remotely",
-  "productive playhouse",
-  "blackpig",
-  "ashna",
-  "melonapi",
-  "zakadeep",
-  "nous",
-  "lemo",
-  "45 ثانية",
-  "2000$",
-];
-
 function detectScamShieldTrigger(text: string): boolean {
-  const normalized = text.trim().toLowerCase();
-  if (!normalized) return false;
-  return SCAM_SHIELD_KEYWORDS.some((kw) => normalized.includes(kw.toLowerCase()));
+  return detectScamShieldKeywords(text).triggered;
 }
 
 const SCAM_SHIELD_PRIORITY_PROMPT = `
@@ -390,8 +352,9 @@ app.post("/api/coach/assist", async (req, res) => {
 
     const historyText = Array.isArray(chatHistory)
       ? chatHistory
+          .filter((m): m is { role?: string; text?: string } => Boolean(m && typeof m === "object"))
           .slice(-6)
-          .map((m: { role?: string; text?: string }) =>
+          .map((m) =>
             `${m.role === "user" ? "المستخدم" : "المرشد"}: ${String(m.text || "").slice(0, 400)}`
           )
           .join("\n")
@@ -416,18 +379,19 @@ ${userQuestion.trim().slice(0, 1000)}
 
     const scamShieldActive = detectScamShieldTrigger(userQuestion);
 
-    const response = await ai.models.generateContent({
+    const interaction = await ai.interactions.create({
       model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        systemInstruction: `أنت «مرشد ساعدني»، مدرب عمل حر عملي ومباشر وموثوق. لغتك عربية واضحة ومشجعة وواقعية دون مبالغة.
+      input: prompt,
+      system_instruction: `أنت «مرشد ساعدني»، مدرب عمل حر عملي ومباشر وموثوق. لغتك عربية واضحة ومشجعة وواقعية دون مبالغة.
 ${scamShieldActive ? SCAM_SHIELD_PRIORITY_PROMPT : ""}
 ${buildContextualCoachBlock(coachContext)}`,
+      generation_config: {
+        thinking_level: "low",
       },
+      store: false,
     });
 
-    const reply = (response.text ?? "").trim();
+    const reply = (interaction.output_text ?? "").trim();
     if (!reply) {
       return res.status(502).json({ error: "تعذر الحصول على رد من المرشد، يرجى المحاولة مجدداً." });
     }
@@ -454,8 +418,9 @@ app.post("/api/assistant/chat", async (req, res) => {
 
     const historyText = Array.isArray(history)
       ? history
+          .filter((m): m is { role?: string; text?: string } => Boolean(m && typeof m === "object"))
           .slice(-8)
-          .map((m: { role?: string; text?: string }) =>
+          .map((m) =>
             `${m.role === "user" ? "الزائر" : "البوت"}: ${String(m.text || "").slice(0, 600)}`
           )
           .join("\n")
@@ -466,7 +431,7 @@ app.post("/api/assistant/chat", async (req, res) => {
       dashboard: "لوحة التحكم (النظرة العامة والإنجازات)",
       new: "حاسبة الهدف (إنشاء خطة 3 أيام)",
       plan: "خطتي اليومية ومتابعة التنفيذ",
-      directory: "دليل المواقع الموثوقة (80+ منصة عالمية وعربية مع فلاتر المنطقة واللغة وطرق السحب المحلية)",
+      directory: "دليل المواقع الموثوقة (135+ منصة عالمية وعربية مع فلاتر المنطقة واللغة وطرق السحب المحلية)",
       skills: "مسار المهارات، بنك الأفكار، شهادات جوجل المجانية، ومصنع الخدمات (تحكيم الخدمات)",
       training: "منطقة التدريب (محاكي المشاريع، محلل الرفض التدريبي، أدوات $0، ومعرض الأعمال السريع)",
       studios: "الاستوديوهات الموحدة ومحلل الملف والعروض (AI)",
@@ -494,7 +459,7 @@ ${buildContextualCoachBlock(coachContext)}
 0. «لوحة التحكم»: نظرة عامة فورية تتضمن الترحيب بالخطة النشطة، حلقة التقدم الدائرية، شهادة الإنجاز المطبوعة، 4 بطاقات إحصاءات، شارات الإنجازات، وآخر الأنشطة.
 1. «حاسبة الهدف» و«خطتي اليومية»: بناء خطة 3 أيام برأس مال $0 إلى $5 كحد أقصى، مع مؤقت التركيز المدمج (Pomodoro) ومرشد الخطوات.
 2. «سجل الأرباح»: تسجيل الدخل ورأس المال، آلة حاسبة القيمة الحقيقية للساعة، والتصدير بصيغة PDF أو نص TXT.
-3. «دليل المواقع»: 85+ منصة موثوقة عالمية وعربية مع فلاتر المنطقة (عالمي، MENA، أمريكا، أوروبا) واللغة ودرع الحماية (شاملة شركات العمل عن بُعد مثل GitLab وAutomattic وCanonical وSupportYourApp وWelo Data وUserbrain، وتعاونات UGC) + تبويب «مختبرات الهندسة وأدوات AI» (15 موقع محاكاة هندسية تعليمية بلا كسب مباشر مثل How It's Wired وBlinkproof وTinkercad وWokwi، وأدوات خدمات AI مثل 21st.dev وLongCat وConsensus وOtter وGamma واختصارات Gemini /SWOT /HookMaster /ShortScript) + تبويب «الرادار الصريح للمخاطر» للتحذير من Ulio AI وDropmax وCapafy وlinktutor.pro وProductive Playhouse ووسطاء البيانات غير الرسميين وMelonAPI وZakaDeep وNous وLemo.
+3. «دليل المواقع»: 135+ منصة موثوقة عالمية وعربية مع فلاتر المنطقة (عالمي، MENA، أمريكا، أوروبا) واللغة ودرع الحماية (شاملة شركات العمل عن بُعد مثل GitLab وAutomattic وCanonical وSupportYourApp وWelo Data وUserbrain، وتعاونات UGC، ومنصات التفريغ الصوتي والذكاء الاصطناعي مثل TranscribeMe وMindrift) + تبويب «مختبرات الهندسة وأدوات AI» (15 موقع محاكاة هندسية تعليمية بلا كسب مباشر مثل How It's Wired وBlinkproof وTinkercad وWokwi، وأدوات خدمات AI مثل 21st.dev وLongCat وConsensus وOtter وGamma واختصارات Gemini /SWOT /HookMaster /ShortScript) + تبويب «الرادار الصريح للمخاطر» للتحذير من Ulio AI وDropmax وCapafy وlinktutor.pro وProductive Playhouse ووسطاء البيانات غير الرسميين وMelonAPI وZakaDeep وNous وLemo.
 4. «مسار المهارات»: يضم مصفوفة المهارات مقابل وسائل الكسب، خريطة الربح، مسار الـ 4 أسابيع، بنك الأفكار المربوط بالشهادات المجانية، بالإضافة إلى تبويب «شهادات جوجل ومصنع الخدمات (تحكيم الخدمات - Service Arbitrage)» لاستخدام أدوات مجانية وتقديم قيمة مضافة وبيعها للعملاء.
 5. «منطقة التدريب» (تطبيقية 100% بلا تعاملات مالية): تضم 4 أدوات تدريبية: «محاكي المشاريع المصغرة» مع تقييم AI من 10، و«محلل الرفض التدريبي» لتحسين العروض المرفوضة، و«صندوق أدوات الصفر دولار» (Canva, Photopea, CapCut, DaVinci Resolve, Grammarly, Hemingway, Notion, Google Workspace)، و«مولد معرض الأعمال السريع» مع التصدير PDF.
 6. «الاستوديوهات»: تضم 24 استوديو عملياً أبرزها: «محلل الملف والعروض (AI)»، «تجارة وبيع الدومينات»، «الوسيط لبيع الحسابات وقنوات اليوتيوب»، «خرائط جوجل للمواقع والشركات»، «قنوات يوتيوب بأنواعها + ربط AI Agent»، و«الكسب من التلجرام والبوتات خطوة بخطوة».
@@ -509,16 +474,17 @@ ${historyText ? `\nسجل المحادثة السابق:\n${historyText}\n` : ""
 سؤال الزائر أو مهاراته الآن:
 ${message.trim().slice(0, 1500)}`;
 
-    const response = await ai.models.generateContent({
+    const interaction = await ai.interactions.create({
       model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        systemInstruction: siteKnowledgeInstruction,
+      input: prompt,
+      system_instruction: siteKnowledgeInstruction,
+      generation_config: {
+        thinking_level: "low",
       },
+      store: false,
     });
 
-    const reply = (response.text ?? "").trim();
+    const reply = (interaction.output_text ?? "").trim();
     if (!reply) {
       return res.status(502).json({ error: "تعذر الحصول على رد من البوت، يرجى المحاولة مرة أخرى." });
     }

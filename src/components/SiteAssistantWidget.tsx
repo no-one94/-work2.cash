@@ -14,7 +14,9 @@ import {
   X,
 } from "lucide-react";
 
+import { useLanguage } from "../i18n/LanguageContext";
 import {
+  AI_QUOTA_UPDATED_EVENT,
   consumeDailyAiQuota,
   getCachedAiResponse,
   getDailyAiQuota,
@@ -85,19 +87,31 @@ function loadSavedHistory(): ChatItem[] {
     const raw = localStorage.getItem(BOT_HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is ChatItem =>
+        Boolean(
+          item &&
+            typeof item === "object" &&
+            typeof item.id === "string" &&
+            (item.role === "user" || item.role === "assistant") &&
+            typeof item.text === "string"
+        )
+    );
   } catch {
     return [];
   }
 }
 
-function saveHistory(items: ChatItem[]) {
+function persistHistory(items: ChatItem[]): ChatItem[] {
+  const trimmed = items.slice(-30);
   try {
-    localStorage.setItem(BOT_HISTORY_KEY, JSON.stringify(items.slice(-30)));
+    localStorage.setItem(BOT_HISTORY_KEY, JSON.stringify(trimmed));
     window.dispatchEvent(new CustomEvent(BOT_HISTORY_EVENT));
   } catch {
-    // ignore
+    // ignore storage quota errors
   }
+  return trimmed;
 }
 
 async function requestAssistantReply(
@@ -118,10 +132,15 @@ async function requestAssistantReply(
     return cached;
   }
 
-  const quota = consumeDailyAiQuota();
-  if (!quota.allowed) {
+  // Check quota availability before hitting the backend, but only consume it
+  // once the server returns a valid reply so failed requests never drain quota.
+  const quotaBefore = getDailyAiQuota();
+  if (quotaBefore.remaining <= 0) {
+    if (detectScamShieldKeywords(text).triggered) {
+      return buildScamShieldFallbackReply(text);
+    }
     throw new Error(
-      `بلغت الحد اليومي المجاني للاستشارات الذكية (${getDailyAiQuota().limit} طلب يومياً لضمان استمرارية الموقع مجاناً للجميع). يمكنك تصفح «بنك الأفكار والشهادات» و«الاستوديوهات» بلا حدود، وسيُجدد رصيدك غداً.`
+      `بلغت الحد اليومي المجاني للاستشارات الذكية (${quotaBefore.limit} طلب يومياً لضمان استمرارية الموقع مجاناً للجميع). يمكنك تصفح «بنك الأفكار والشهادات» و«الاستوديوهات» بلا حدود، وسيُجدد رصيدك غداً.`
     );
   }
 
@@ -149,6 +168,7 @@ async function requestAssistantReply(
       throw new Error(data.error || "تعذر الاتصال بالمساعد الذكي حالياً.");
     }
 
+    consumeDailyAiQuota();
     setCachedAiResponse(normalizedKey, data.reply);
     return data.reply;
   } catch (error) {
@@ -167,18 +187,40 @@ function useSyncedBotMessages() {
       setMessages(loadSavedHistory());
     };
     window.addEventListener(BOT_HISTORY_EVENT, sync);
-    return () => window.removeEventListener(BOT_HISTORY_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(BOT_HISTORY_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
-  const updateMessages = (updater: (prev: ChatItem[]) => ChatItem[]) => {
-    setMessages((prev) => {
-      const next = updater(prev);
-      saveHistory(next);
-      return next;
-    });
+  const appendMessage = (item: ChatItem) => {
+    const next = persistHistory([...loadSavedHistory(), item]);
+    setMessages(next);
   };
 
-  return { messages, updateMessages };
+  const clearMessages = () => {
+    const next = persistHistory([]);
+    setMessages(next);
+  };
+
+  return { messages, appendMessage, clearMessages };
+}
+
+function useDailyAiQuotaState() {
+  const [quota, setQuota] = useState(() => getDailyAiQuota());
+
+  useEffect(() => {
+    const sync = () => setQuota(getDailyAiQuota());
+    window.addEventListener(AI_QUOTA_UPDATED_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(AI_QUOTA_UPDATED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  return quota;
 }
 
 /* ============================================================================
@@ -193,7 +235,8 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
   onNavigateTab,
   coachContext,
 }) => {
-  const { messages, updateMessages } = useSyncedBotMessages();
+  const { messages, appendMessage, clearMessages } = useSyncedBotMessages();
+  const quota = useDailyAiQuotaState();
   const [input, setInput] = useState("");
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [dailyHours, setDailyHours] = useState("2 - 3 ساعات يومياً");
@@ -201,8 +244,10 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
   const [extraSkillNote, setExtraSkillNote] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedText, setLastFailedText] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const requestGenRef = useRef(0);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -210,34 +255,44 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
     }
   }, [messages, isSending]);
 
-  const sendQuestion = async (rawText: string) => {
+  const sendQuestion = async (rawText: string, options?: { skipUserEcho?: boolean }) => {
     const text = rawText.trim();
     if (!text || isSending) return;
 
-    const userItem: ChatItem = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      text,
-    };
+    const myGen = requestGenRef.current;
+    const prevSnapshot = loadSavedHistory();
 
-    const prevSnapshot = messages;
-    updateMessages((prev) => [...prev, userItem]);
-    setInput("");
+    if (!options?.skipUserEcho) {
+      const userItem: ChatItem = {
+        id: `u_${Date.now()}`,
+        role: "user",
+        text,
+      };
+      appendMessage(userItem);
+      setInput("");
+    }
+
     setErrorMsg(null);
+    setLastFailedText(null);
     setIsSending(true);
 
     try {
       const reply = await requestAssistantReply(text, prevSnapshot, "assistant", coachContext);
+      if (requestGenRef.current !== myGen) return;
       const botItem: ChatItem = {
         id: `a_${Date.now()}`,
         role: "assistant",
         text: reply,
       };
-      updateMessages((prev) => [...prev, botItem]);
+      appendMessage(botItem);
     } catch (err) {
+      if (requestGenRef.current !== myGen) return;
       setErrorMsg(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
+      setLastFailedText(text);
     } finally {
-      setIsSending(false);
+      if (requestGenRef.current === myGen) {
+        setIsSending(false);
+      }
     }
   };
 
@@ -263,6 +318,14 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
     void sendQuestion(composed);
   };
 
+  const handleClear = () => {
+    requestGenRef.current += 1;
+    setIsSending(false);
+    clearMessages();
+    setErrorMsg(null);
+    setLastFailedText(null);
+  };
+
   const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -275,32 +338,32 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-2">
-        <div className="flex items-center gap-2 text-xs font-semibold text-teal-700">
-          <Bot className="w-4 h-4" />
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-6 space-y-2 shadow-sm">
+        <div className="flex items-center gap-2 text-xs font-semibold text-teal-700 dark:text-teal-400">
+          <Bot className="w-4 h-4 shrink-0" />
           <span>بوت المساعدة الذكي ومطابق المهارات</span>
         </div>
-        <h2 className="text-xl md:text-2xl font-bold text-slate-900">
+        <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">
           اسأل عن أي موضوع في الموقع أو أدخل مهاراتك لتحصل على مسار الكسب الأنسب
         </h2>
-        <p className="text-sm text-slate-600 leading-relaxed">
+        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
           يجيب البوت عن استفساراتك حول المنصات الموثوقة، خطط الطلاب، التخصصات المهنية، وطرق التصدير، كما يحلل مهاراتك ويقترح عليك خطة البدء المناسبة.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left/Right Column: Skill Matcher Form */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        {/* Skill Matcher Form */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-6 space-y-5 shadow-sm">
           <div className="flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-teal-700" />
-            <h3 className="text-base font-bold text-slate-900">
+            <Briefcase className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
               مطابقة سريعة حسب مهاراتك (استشارة فورية)
             </h3>
           </div>
 
           <form onSubmit={handleMatchSkills} className="space-y-4">
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-700 block">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
                 اختر مهارة واحدة أو أكثر:
               </label>
               <div className="flex flex-wrap gap-1.5">
@@ -314,7 +377,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                       className={`px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         active
                           ? "bg-teal-700 text-white font-semibold"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
                       }`}
                     >
                       {skill}
@@ -325,7 +388,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
             </div>
 
             <label className="space-y-1 text-xs block">
-              <span className="text-slate-700 font-semibold block">
+              <span className="text-slate-700 dark:text-slate-300 font-semibold block">
                 أضف تفاصيل أو مهارات أخرى (اختياري):
               </span>
               <input
@@ -333,17 +396,19 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                 value={extraSkillNote}
                 onChange={(e) => setExtraSkillNote(e.target.value)}
                 placeholder="مثلاً: أدرس صيدلة، أو أجيد مونتاج الفيديو، أو عندي هاتف فقط..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </label>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="text-slate-700 font-semibold block">الوقت المتاح يومياً</span>
+                <span className="text-slate-700 dark:text-slate-300 font-semibold block">
+                  الوقت المتاح يومياً
+                </span>
                 <select
                   value={dailyHours}
                   onChange={(e) => setDailyHours(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   <option value="1 - 2 ساعة يومياً">1 – 2 ساعة يومياً</option>
                   <option value="2 - 3 ساعات يومياً">2 – 3 ساعات يومياً</option>
@@ -352,11 +417,13 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
               </label>
 
               <label className="space-y-1">
-                <span className="text-slate-700 font-semibold block">مستوى الإنجليزية</span>
+                <span className="text-slate-700 dark:text-slate-300 font-semibold block">
+                  مستوى الإنجليزية
+                </span>
                 <select
                   value={englishLevel}
                   onChange={(e) => setEnglishLevel(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   <option value="أساسي / مبتدئ">أساسي / مبتدئ</option>
                   <option value="متوسط">متوسط</option>
@@ -368,7 +435,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
             <button
               type="submit"
               disabled={isSending || (selectedSkills.length === 0 && !extraSkillNote.trim())}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isSending ? (
                 <>
@@ -384,13 +451,13 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
             </button>
           </form>
 
-          <div className="pt-3 border-t border-slate-100 space-y-2.5">
-            <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-900">
-                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="p-3 rounded-lg bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-900 dark:text-rose-200">
+                <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>درع الحماية — افحص أي موقع أو عرض مشبوه</span>
               </div>
-              <ul className="space-y-1 text-[11px] text-rose-800 leading-relaxed">
+              <ul className="space-y-1 text-[11px] text-rose-800 dark:text-rose-200/90 leading-relaxed">
                 {GOLDEN_SCAM_RULES.map((item) => (
                   <li key={item.title}>
                     <span className="font-semibold">{item.title}:</span> {item.rule}
@@ -405,13 +472,15 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                     "عرضت عليّ جهة ربح 20$ يومياً من مشاهدة فيديوهات ونسخ ولصق، مع دفع رسوم تفعيل حساب بسيطة، هل هذا حقيقي؟"
                   )
                 }
-                className="w-full py-1.5 px-3 bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full py-2 px-3 bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
               >
                 اختبر فحص «درع الحماية» الآن
               </button>
             </div>
 
-            <div className="text-xs font-semibold text-slate-600">انتقل مباشرة إلى الأقسام:</div>
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+              انتقل مباشرة إلى الأقسام:
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {[
                 { id: "directory" as SiteTab, label: "دليل المواقع" },
@@ -425,7 +494,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => onNavigateTab(t.id)}
-                  className="px-2.5 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                 >
                   {t.label}
                 </button>
@@ -434,26 +503,23 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
           </div>
         </div>
 
-        {/* Right/Main Column: Interactive Chat Stream */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl flex flex-col h-[600px] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+        {/* Interactive Chat Stream */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl flex flex-col h-[600px] overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <MessageSquare className="w-4 h-4 text-teal-700 shrink-0" />
-              <span className="text-sm font-bold text-slate-900 truncate">
+              <MessageSquare className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                 المحادثة مع بوت «ساعدني»
               </span>
-              <span className="text-[11px] font-mono-num text-slate-500 whitespace-nowrap">
-                · متبقي اليوم: {getDailyAiQuota().remaining}/{getDailyAiQuota().limit}
+              <span className="text-[11px] font-mono-num text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+                · {quota.remaining}/{quota.limit}
               </span>
             </div>
             {messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  updateMessages(() => []);
-                  setErrorMsg(null);
-                }}
-                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
+                onClick={handleClear}
+                className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 مسح المحادثة
@@ -464,11 +530,13 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.length === 0 ? (
               <div className="space-y-4 py-2">
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   اختر مهاراتك من اللوحة المجاورة أو اكتب أي سؤال حول المنصات أو الأدوات أو طرق الربح المناسبة لك وسيرد البوت فوراً:
                 </p>
                 <div className="space-y-2">
-                  <div className="text-xs font-semibold text-slate-500">أمثلة أسئلة جاهزة:</div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    أمثلة أسئلة جاهزة:
+                  </div>
                   <div className="flex flex-col gap-2">
                     {QUICK_STARTERS.map((q) => (
                       <button
@@ -476,7 +544,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                         type="button"
                         disabled={isSending}
                         onClick={() => void sendQuestion(q)}
-                        className="text-right px-3.5 py-2.5 text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="text-start px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                       >
                         {q}
                       </button>
@@ -492,27 +560,27 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
                     msg.role === "user" ? "items-start" : "items-stretch"
                   }`}
                 >
-                  <div className="text-[11px] text-slate-400 px-1">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
                     {msg.role === "user" ? "أنت" : "بوت ساعدني"}
                   </div>
                   <div
-                    className={`rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line ${
+                    className={`rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words ${
                       msg.role === "user"
-                        ? "bg-slate-900 text-white max-w-[90%]"
-                        : "bg-slate-50 border border-slate-200 text-slate-800"
+                        ? "bg-slate-900 dark:bg-teal-700 text-white max-w-[90%]"
+                        : "bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
                     }`}
                   >
                     {msg.text}
                     {msg.role === "assistant" && (
-                      <div className="mt-2 pt-2 border-t border-slate-200 flex justify-end">
+                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-end">
                         <button
                           type="button"
-                          onClick={() => handleCopy(msg.id, msg.text)}
-                          className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 cursor-pointer"
+                          onClick={() => void handleCopy(msg.id, msg.text)}
+                          className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
                         >
                           {copiedId === msg.id ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-teal-700" />
+                              <Check className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                               تم النسخ
                             </>
                           ) : (
@@ -530,22 +598,32 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
             )}
 
             {isSending && (
-              <div className="flex items-center gap-2 text-xs text-slate-500 px-1">
-                <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
+                <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" />
                 <span>يبحث البوت في خطط وأدوات الموقع لإعطائك أنسب إجابة...</span>
               </div>
             )}
           </div>
 
           {errorMsg && (
-            <div className="mx-4 mb-2 px-3 py-2 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 shrink-0">
-              {errorMsg}
+            <div className="mx-4 mb-2 px-3 py-2 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-lg text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2 shrink-0">
+              <span className="min-w-0 break-words">{errorMsg}</span>
+              {lastFailedText && (
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => void sendQuestion(lastFailedText, { skipUserEcho: true })}
+                  className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  إعادة المحاولة
+                </button>
+              )}
             </div>
           )}
 
           {detectScamShieldKeywords(input).triggered && (
-            <div className="mx-4 mb-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 flex items-center gap-2 shrink-0">
-              <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <div className="mx-4 mb-2 px-3 py-2 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 flex items-center gap-2 shrink-0">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>تم رصد كلمات مرتبطة بعروض مشبوهة — سيُفعَّل «درع الحماية» لتحليل الأمان عند الإرسال.</span>
             </div>
           )}
@@ -555,7 +633,7 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
               e.preventDefault();
               void sendQuestion(input);
             }}
-            className="p-3.5 border-t border-slate-200 bg-white flex items-center gap-2 shrink-0"
+            className="p-3.5 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
           >
             <input
               type="text"
@@ -563,13 +641,13 @@ export const SiteAssistantPage: React.FC<SiteAssistantPageProps> = ({
               onChange={(e) => setInput(e.target.value)}
               placeholder="اكتب سؤالك عن الموقع أو اذكر مهاراتك ليرشدك البوت..."
               maxLength={1200}
-              className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white"
+              className="flex-1 min-w-0 px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white dark:focus:bg-slate-900"
             />
             <button
               type="submit"
               disabled={isSending || !input.trim()}
               aria-label="إرسال للبوت"
-              className="p-2.5 bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
             >
               <Send className="w-4 h-4" />
             </button>
@@ -594,13 +672,17 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
   onNavigateTab,
   coachContext,
 }) => {
+  const { isRtl } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
-  const { messages, updateMessages } = useSyncedBotMessages();
+  const { messages, appendMessage, clearMessages } = useSyncedBotMessages();
+  const quota = useDailyAiQuotaState();
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedText, setLastFailedText] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const requestGenRef = useRef(0);
 
   useEffect(() => {
     if (isOpen && scrollRef.current) {
@@ -612,34 +694,44 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
     return null;
   }
 
-  const sendQuestion = async (rawText: string) => {
+  const sendQuestion = async (rawText: string, options?: { skipUserEcho?: boolean }) => {
     const text = rawText.trim();
     if (!text || isSending) return;
 
-    const userItem: ChatItem = {
-      id: `u_${Date.now()}`,
-      role: "user",
-      text,
-    };
+    const myGen = requestGenRef.current;
+    const prevSnapshot = loadSavedHistory();
 
-    const prevSnapshot = messages;
-    updateMessages((prev) => [...prev, userItem]);
-    setInput("");
+    if (!options?.skipUserEcho) {
+      const userItem: ChatItem = {
+        id: `u_${Date.now()}`,
+        role: "user",
+        text,
+      };
+      appendMessage(userItem);
+      setInput("");
+    }
+
     setErrorMsg(null);
+    setLastFailedText(null);
     setIsSending(true);
 
     try {
       const reply = await requestAssistantReply(text, prevSnapshot, currentTab, coachContext);
+      if (requestGenRef.current !== myGen) return;
       const botItem: ChatItem = {
         id: `a_${Date.now()}`,
         role: "assistant",
         text: reply,
       };
-      updateMessages((prev) => [...prev, botItem]);
+      appendMessage(botItem);
     } catch (err) {
+      if (requestGenRef.current !== myGen) return;
       setErrorMsg(err instanceof Error ? err.message : "حدث خطأ غير متوقع.");
+      setLastFailedText(text);
     } finally {
-      setIsSending(false);
+      if (requestGenRef.current === myGen) {
+        setIsSending(false);
+      }
     }
   };
 
@@ -659,22 +751,31 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
   };
 
   const handleClear = () => {
-    updateMessages(() => []);
+    requestGenRef.current += 1;
+    setIsSending(false);
+    clearMessages();
     setErrorMsg(null);
+    setLastFailedText(null);
   };
 
   return (
-    <div className="no-print fixed bottom-20 lg:bottom-6 left-4 lg:left-5 z-40">
+    <div
+      className={`no-print fixed bottom-20 lg:bottom-6 ${
+        isRtl ? "left-4 lg:left-5" : "right-4 lg:right-5"
+      } ${isOpen ? "z-50" : "z-40"}`}
+    >
       {/* Closed Toggle Button */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] bg-slate-900 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-lg hover:bg-teal-800 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-lg hover:bg-teal-800 dark:hover:bg-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-teal-500 transition-colors cursor-pointer"
         >
-          <Bot className="w-4 h-4 text-teal-300 shrink-0" />
-          <span className="hidden sm:inline">بوت ساعدني (اسأل أو اذكر مهاراتك)</span>
-          <span className="sm:hidden">البوت الذكي</span>
+          <Bot className="w-4 h-4 text-teal-300 dark:text-white shrink-0" />
+          <span className="hidden sm:inline whitespace-nowrap">
+            بوت ساعدني (اسأل أو اذكر مهاراتك)
+          </span>
+          <span className="sm:hidden whitespace-nowrap">البوت الذكي</span>
         </button>
       )}
 
@@ -682,14 +783,19 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
       {isOpen && (
         <section
           aria-label="مساعد ساعدني الذكي"
-          className="w-[calc(100vw-2.5rem)] sm:w-[420px] h-[560px] max-h-[calc(100vh-3rem)] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          className="w-[calc(100vw-2rem)] sm:w-[420px] h-[540px] max-h-[calc(100dvh-6.5rem)] lg:max-h-[calc(100dvh-3rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Drawer Header */}
-          <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3.5 bg-slate-900 dark:bg-slate-950 text-white flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Bot className="w-4 h-4 text-teal-300 shrink-0" />
               <div className="truncate">
-                <div className="text-sm font-bold truncate">بوت ساعدني — مستشار المهارات والموقع</div>
+                <div className="text-sm font-bold truncate flex items-center gap-1.5">
+                  <span className="truncate">بوت ساعدني</span>
+                  <span className="text-[11px] font-mono-num font-normal text-slate-300 shrink-0">
+                    {quota.remaining}/{quota.limit}
+                  </span>
+                </div>
                 <div className="text-[11px] text-slate-300 truncate">
                   اسأل عن أي موضوع أو اكتب مهاراتك ليرشدك للطريق الأنسب
                 </div>
@@ -732,8 +838,10 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
           </div>
 
           {/* Quick Site Navigation Bar */}
-          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto text-[11px] shrink-0">
-            <span className="text-slate-500 whitespace-nowrap shrink-0">انتقال سريع:</span>
+          <div className="px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden text-[11px] shrink-0">
+            <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+              انتقال سريع:
+            </span>
             {[
               { id: "dashboard" as SiteTab, label: "لوحة التحكم" },
               { id: "training" as SiteTab, label: "منطقة التدريب" },
@@ -751,7 +859,7 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
                 className={`px-2 py-1 rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   currentTab === t.id
                     ? "bg-teal-700 text-white font-semibold"
-                    : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-100"
+                    : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 }`}
               >
                 {t.label}
@@ -763,9 +871,9 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3.5">
             {messages.length === 0 ? (
               <div className="space-y-4 py-1">
-                <div className="p-3.5 bg-teal-50/70 border border-teal-200 rounded-xl text-xs text-teal-950 leading-relaxed space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-teal-900">
-                    <Sparkles className="w-3.5 h-3.5" />
+                <div className="p-3.5 bg-teal-50/70 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 rounded-xl text-xs text-teal-950 dark:text-teal-100 leading-relaxed space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold text-teal-900 dark:text-teal-200">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
                     <span>مرحباً بك في بوت «ساعدني»!</span>
                   </div>
                   <p>
@@ -774,8 +882,8 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                    <MessageSquare className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                     <span>جرّب سؤالاً أو مثال مهارات:</span>
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -785,7 +893,7 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
                         type="button"
                         disabled={isSending}
                         onClick={() => void sendQuestion(q)}
-                        className="text-right px-3 py-2 text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer leading-snug"
+                        className="text-start px-3 py-2 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors cursor-pointer leading-snug disabled:opacity-50"
                       >
                         {q}
                       </button>
@@ -801,27 +909,27 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
                     msg.role === "user" ? "items-start" : "items-stretch"
                   }`}
                 >
-                  <div className="text-[11px] text-slate-400 px-1">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
                     {msg.role === "user" ? "أنت" : "بوت ساعدني"}
                   </div>
                   <div
-                    className={`rounded-xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
+                    className={`rounded-xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-line break-words ${
                       msg.role === "user"
-                        ? "bg-slate-900 text-white max-w-[90%]"
-                        : "bg-slate-50 border border-slate-200 text-slate-800"
+                        ? "bg-slate-900 dark:bg-teal-700 text-white max-w-[90%]"
+                        : "bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
                     }`}
                   >
                     {msg.text}
                     {msg.role === "assistant" && (
-                      <div className="mt-2 pt-1.5 border-t border-slate-200 flex justify-end">
+                      <div className="mt-2 pt-1.5 border-t border-slate-200 dark:border-slate-700 flex justify-end">
                         <button
                           type="button"
-                          onClick={() => handleCopy(msg.id, msg.text)}
-                          className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900 cursor-pointer"
+                          onClick={() => void handleCopy(msg.id, msg.text)}
+                          className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
                         >
                           {copiedId === msg.id ? (
                             <>
-                              <Check className="w-3 h-3 text-teal-700" />
+                              <Check className="w-3 h-3 text-teal-700 dark:text-teal-400" />
                               تم النسخ
                             </>
                           ) : (
@@ -839,22 +947,32 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
             )}
 
             {isSending && (
-              <div className="flex items-center gap-2 text-xs text-slate-500 px-1">
-                <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
+                <Loader2 className="w-4 h-4 animate-spin text-teal-700 dark:text-teal-400" />
                 <span>يبحث البوت عن أنسب طريقة ومنصة لمهاراتك...</span>
               </div>
             )}
           </div>
 
           {errorMsg && (
-            <div className="mx-3 mb-2 px-3 py-2 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 shrink-0">
-              {errorMsg}
+            <div className="mx-3 mb-2 px-3 py-2 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-lg text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2 shrink-0">
+              <span className="min-w-0 break-words">{errorMsg}</span>
+              {lastFailedText && (
+                <button
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => void sendQuestion(lastFailedText, { skipUserEcho: true })}
+                  className="px-2 py-1 bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  إعادة المحاولة
+                </button>
+              )}
             </div>
           )}
 
           {detectScamShieldKeywords(input).triggered && (
-            <div className="mx-3 mb-2 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 flex items-center gap-1.5 shrink-0">
-              <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <div className="mx-3 mb-2 px-3 py-1.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg text-[11px] text-amber-900 dark:text-amber-200 flex items-center gap-1.5 shrink-0">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>سيُفعَّل «درع الحماية» لتحليل أي علامات احتيال في سؤالك.</span>
             </div>
           )}
@@ -862,7 +980,7 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
           {/* Input Bar */}
           <form
             onSubmit={handleSubmit}
-            className="p-3 border-t border-slate-200 bg-white flex items-center gap-2 shrink-0"
+            className="p-3 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
           >
             <input
               type="text"
@@ -870,13 +988,13 @@ export const SiteAssistantWidget: React.FC<SiteAssistantWidgetProps> = ({
               onChange={(e) => setInput(e.target.value)}
               placeholder="اكتب سؤالك أو مهاراتك (مثلاً: أجيد Excel وتصميم Canva)..."
               maxLength={1200}
-              className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white"
+              className="flex-1 min-w-0 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white dark:focus:bg-slate-900"
             />
             <button
               type="submit"
               disabled={isSending || !input.trim()}
               aria-label="إرسال للبوت"
-              className="p-2.5 bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center bg-teal-700 text-white rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
             >
               <Send className="w-4 h-4" />
             </button>
