@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://work2.cash/sitemap.xml

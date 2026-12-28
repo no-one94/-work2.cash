@@ -53,6 +53,8 @@ import {
   getDailyAiQuota,
   setCachedAiResponse,
 } from "./utils/aiQuota";
+import { getTabPath, resolveTabFromPath } from "./config/routes";
+import { applyPageSeo } from "./utils/seo";
 import {
   addLocalEarningEntry,
   createLocalPlanWithSteps,
@@ -129,7 +131,9 @@ function AppShell() {
   const { lang, toggleLang, t } = useLanguage();
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("home");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    resolveTabFromPath(window.location.pathname)
+  );
   const [requestedStudioSignal, setRequestedStudioSignal] =
     useState<StudioNavigationSignal | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -149,6 +153,19 @@ function AppShell() {
       // ignore
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    applyPageSeo(activeTab, lang);
+  }, [activeTab, lang]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(resolveTabFromPath(window.location.pathname));
+      setMobileMoreOpen(false);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const [daysInactive] = useState<number>(() => {
     try {
@@ -355,16 +372,27 @@ function AppShell() {
     return () => clearTimeout(timer);
   }, [achievementToast]);
 
-  const handleNavigate = (tab: ActiveTab) => {
+  const navigateToTab = (tab: ActiveTab, options?: { replace?: boolean }) => {
+    const targetPath = getTabPath(tab);
+    if (window.location.pathname !== targetPath) {
+      if (options?.replace) {
+        window.history.replaceState({ tab }, "", targetPath);
+      } else {
+        window.history.pushState({ tab }, "", targetPath);
+      }
+    }
     setActiveTab(tab);
     setMobileMoreOpen(false);
+  };
+
+  const handleNavigate = (tab: ActiveTab) => {
+    navigateToTab(tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleOpenStudio = (studioId: StudioId) => {
     setRequestedStudioSignal((prev) => ({ id: studioId, seq: (prev?.seq ?? 0) + 1 }));
-    setActiveTab("studios");
-    setMobileMoreOpen(false);
+    navigateToTab("studios");
   };
 
   const handleSignIn = async () => {
@@ -413,7 +441,7 @@ function AppShell() {
     const localPlans = loadLocalPlans();
     setPlans(localPlans);
     setActivePlanId(localPlans[0]?.id ?? null);
-    setActiveTab("home");
+    navigateToTab("home", { replace: true });
   };
 
   const handleGeneratePlan = async (config: PlanConfigInput) => {
@@ -440,7 +468,7 @@ function AppShell() {
       }
 
       setActiveDay(1);
-      setActiveTab("plan");
+      navigateToTab("plan");
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : "حدث خطأ غير متوقع أثناء إعداد الخطة.");
     } finally {
@@ -494,7 +522,7 @@ function AppShell() {
     setPlans(remaining);
     if (activePlanId === planId) {
       setActivePlanId(remaining[0]?.id ?? null);
-      if (remaining.length === 0) setActiveTab("home");
+      if (remaining.length === 0) navigateToTab("home", { replace: true });
     }
   };
 
@@ -640,9 +668,12 @@ function AppShell() {
       <header className="no-print bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 lg:h-16 flex items-center justify-between gap-3 lg:gap-6">
           {/* Zone 1: Brand logo + wordmark */}
-          <button
-            type="button"
-            onClick={() => handleNavigate("home")}
+          <a
+            href={getTabPath("home")}
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavigate("home");
+            }}
             className="inline-flex items-center gap-2 text-xl font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer font-display"
           >
             <img
@@ -651,18 +682,23 @@ function AppShell() {
               className="w-8 h-8 md:w-9 md:h-9 object-contain rounded-lg bg-white p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
             />
             <span>{t("ساعدني", "Help me")}</span>
-          </button>
+          </a>
 
-          {/* Zone 2: Concise single-line text nav links (Desktop lg+) */}
+          {/* Zone 2: Concise single-line crawlable nav links (Desktop lg+) */}
           <nav
             aria-label={t("التنقل الرئيسي", "Main navigation")}
             className="hidden lg:flex items-center justify-center gap-2.5 xl:gap-4 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden text-xs xl:text-[13px] font-medium text-slate-600 dark:text-slate-300"
           >
             {desktopNavItems.map((item) => (
-              <button
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => handleNavigate(item.id)}
+                href={getTabPath(item.id)}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  handleNavigate(item.id);
+                }}
+                aria-current={activeTab === item.id ? "page" : undefined}
                 className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 ${
                   activeTab === item.id
                     ? "text-teal-700 dark:text-teal-400 font-semibold border-teal-700 dark:border-teal-400"
@@ -670,7 +706,7 @@ function AppShell() {
                 }`}
               >
                 {t(item.labelAr, item.labelEn)}
-              </button>
+              </a>
             ))}
           </nav>
 
