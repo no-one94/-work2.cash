@@ -26,42 +26,42 @@ export const LevelCard: React.FC<LevelCardProps> = ({
       : 0;
 
   return (
-    <div className="rounded-2xl bg-gradient-to-l from-amber-500 via-orange-500 to-amber-600 dark:from-amber-700 dark:via-orange-700 dark:to-amber-800 text-white p-5 shadow-sm space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+    <div className="rounded-2xl bg-gradient-to-l from-amber-700 via-amber-600 to-orange-700 dark:from-amber-800 dark:via-amber-700 dark:to-orange-800 text-white p-5 shadow-sm space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
             <Sparkles className="w-6 h-6 text-white" />
           </div>
-          <div>
-            <div className="text-xs font-medium text-amber-100">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-amber-50/90">
               {t(`المستوى ${levelInfo.level}`, `Level ${levelInfo.level}`)}
             </div>
-            <div className="text-lg md:text-xl font-bold text-white">
+            <div className="text-lg md:text-xl font-bold text-white truncate">
               {t(levelInfo.nameAr, levelInfo.nameEn)}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
-          <div className="bg-white/15 border border-white/20 rounded-xl px-3.5 py-2 text-center">
-            <div className="text-[11px] text-amber-100">{t("النقاط", "Points")}</div>
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs sm:text-sm shrink-0">
+          <div className="bg-black/15 border border-white/20 rounded-xl px-3 py-2 text-center min-w-[78px]">
+            <div className="text-[11px] text-amber-50/90 whitespace-nowrap">{t("النقاط", "Points")}</div>
             <div className="text-base font-bold font-mono-num">{totalPoints}</div>
           </div>
-          <div className="bg-white/15 border border-white/20 rounded-xl px-3.5 py-2 text-center">
-            <div className="text-[11px] text-amber-100 flex items-center justify-center gap-1">
-              <Award className="w-3 h-3" />
+          <div className="bg-black/15 border border-white/20 rounded-xl px-3 py-2 text-center min-w-[78px]">
+            <div className="text-[11px] text-amber-50/90 flex items-center justify-center gap-1 whitespace-nowrap">
+              <Award className="w-3 h-3 shrink-0" />
               {t("الشارات", "Badges")}
             </div>
             <div className="text-base font-bold font-mono-num">
               {earnedCount}/{totalBadgesCount}
             </div>
           </div>
-          <div className="bg-white/15 border border-white/20 rounded-xl px-3.5 py-2 text-center">
-            <div className="text-[11px] text-amber-100 flex items-center justify-center gap-1">
-              <Flame className="w-3 h-3" />
+          <div className="bg-black/15 border border-white/20 rounded-xl px-3 py-2 text-center min-w-[78px]">
+            <div className="text-[11px] text-amber-50/90 flex items-center justify-center gap-1 whitespace-nowrap">
+              <Flame className="w-3 h-3 shrink-0" />
               {t("الاستمرارية", "Streak")}
             </div>
-            <div className="text-base font-bold font-mono-num">
+            <div className="text-base font-bold font-mono-num whitespace-nowrap">
               {streakDays} {t("يوم", "d")}
             </div>
           </div>
@@ -69,7 +69,7 @@ export const LevelCard: React.FC<LevelCardProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-xs text-amber-50">
+        <div className="flex items-center justify-between gap-2 text-xs text-amber-50">
           {levelInfo.nextLevelPoints !== null && levelInfo.nextLevelNameAr ? (
             <span>
               {t(

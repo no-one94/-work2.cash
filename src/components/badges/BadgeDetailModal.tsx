@@ -59,8 +59,8 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
             <div
               className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
                 isUnlocked
-                  ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                  ? "bg-gradient-to-br from-amber-600 to-orange-600 text-white shadow-md"
+                  : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
               }`}
             >
               <Icon className="w-7 h-7" />
@@ -82,7 +82,7 @@ export const BadgeDetailModal: React.FC<BadgeDetailModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t("إغلاق", "Close")}
-            className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

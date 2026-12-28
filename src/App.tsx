@@ -626,17 +626,6 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col relative">
-      {/* Global Logo Watermark Across All Pages */}
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-20 pointer-events-none select-none flex items-center justify-center overflow-hidden"
-      >
-        <img
-          src="/assets/aistudio/watermarked_img_15903319297956985804_1f3ddf8a.webp"
-          alt=""
-          className="w-[min(72vw,440px)] h-auto object-contain opacity-[0.055] mix-blend-multiply dark:invert dark:mix-blend-screen dark:opacity-[0.05]"
-        />
-      </div>
 
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="no-print bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30">
@@ -656,16 +645,19 @@ function AppShell() {
           </button>
 
           {/* Zone 2: Concise single-line text nav links (Desktop lg+) */}
-          <nav className="hidden lg:flex items-center gap-3 xl:gap-5 text-xs xl:text-sm font-medium text-slate-600 dark:text-slate-300">
+          <nav
+            aria-label={t("التنقل الرئيسي", "Main navigation")}
+            className="hidden lg:flex items-center justify-center gap-2.5 xl:gap-4 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden text-xs xl:text-[13px] font-medium text-slate-600 dark:text-slate-300"
+          >
             {desktopNavItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavigate(item.id)}
-                className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
+                className={`hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 border-b-2 ${
                   activeTab === item.id
-                    ? "text-teal-700 dark:text-teal-400 font-semibold border-b-2 border-teal-700 dark:border-teal-400"
-                    : ""
+                    ? "text-teal-700 dark:text-teal-400 font-semibold border-teal-700 dark:border-teal-400"
+                    : "border-transparent"
                 }`}
               >
                 {t(item.labelAr, item.labelEn)}
@@ -697,7 +689,9 @@ function AppShell() {
             </button>
 
             {!authReady ? (
-              <span className="text-xs text-slate-400">{t("جارٍ التحميل...", "Loading...")}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+                {t("جارٍ التحميل...", "Loading...")}
+              </span>
             ) : user ? (
               <button
                 type="button"
@@ -734,12 +728,12 @@ function AppShell() {
       {/* Main Content (with bottom padding on mobile so fixed bottom nav never covers content) */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 md:py-8 pb-24 lg:pb-8 space-y-6">
         {planError && activeTab !== "new" && (
-          <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 flex items-center justify-between gap-3">
+          <div className="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-sm text-amber-900 dark:text-amber-100 flex items-center justify-between gap-3">
             <span>{planError}</span>
             <button
               type="button"
               onClick={() => setPlanError(null)}
-              className="text-xs font-semibold text-amber-800 hover:text-amber-950 whitespace-nowrap cursor-pointer"
+              className="text-xs font-semibold text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-100 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t("إغلاق", "Dismiss")}
             </button>
@@ -748,9 +742,9 @@ function AppShell() {
 
         {/* Saved Plans Selector Toolbar */}
         {plans.length > 0 && (activeTab === "plan" || activeTab === "ledger") && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {t("خططك المحفوظة:", "Saved plans:")}
               </span>
               {plans.map((p) => (
@@ -760,18 +754,18 @@ function AppShell() {
                     onClick={() => setActivePlanId(p.id)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       activePlanId === p.id
-                        ? "bg-slate-900 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "bg-slate-900 dark:bg-teal-700 text-white"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
                     }`}
                   >
-                    ${p.targetAmount} · {p.expenseLabel}
+                    <span className="font-mono-num">${p.targetAmount}</span> · {p.expenseLabel}
                   </button>
                   {activePlanId === p.id && (
                     <button
                       type="button"
                       onClick={() => handleDeletePlan(p.id)}
                       aria-label={t("حذف الخطة", "Delete plan")}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      className="p-1.5 text-slate-400 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -782,7 +776,7 @@ function AppShell() {
             <button
               type="button"
               onClick={() => handleNavigate("new")}
-              className="text-xs font-semibold text-teal-700 hover:text-teal-900 whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:text-teal-900 dark:hover:text-teal-300 whitespace-nowrap shrink-0 cursor-pointer"
             >
               + {t("إنشاء خطة جديدة", "Create new plan")}
             </button>
@@ -938,7 +932,7 @@ function AppShell() {
           <button
             type="button"
             onClick={toggleLang}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Languages className="w-3.5 h-3.5" />
             {lang === "ar" ? "English" : "العربية"}

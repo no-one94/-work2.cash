@@ -11,7 +11,6 @@ import {
   Download,
   FileSpreadsheet,
   Globe,
-  Languages,
   Layers,
   PlusCircle,
   Printer,
@@ -20,6 +19,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { TRUSTED_PLATFORMS } from "../data/trustedPlatforms";
 import { useLanguage } from "../i18n/LanguageContext";
 import type { UnlockedAchievementRecord } from "../services/achievements";
 import type { EarningEntry, StoredPlan, StoredStep } from "../types/plan";
@@ -61,7 +61,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onNavigateTab,
   onOpenStudio,
 }) => {
-  const { lang, toggleLang, t, isRtl } = useLanguage();
+  const { t, isRtl } = useLanguage();
   const ArrowDir = isRtl ? ArrowLeft : ArrowRight;
   const [showCertificateModal, setShowCertificateModal] = useState(false);
 
@@ -149,6 +149,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       title: string;
       meta: string;
       amount?: string;
+      entryType?: "earning" | "capital";
       type: "earning" | "step";
     }> = [];
 
@@ -161,6 +162,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             : `${t("رأس مال/تكلفة", "Capital cost")} · ${entry.platformName}`,
         meta: `${t("اليوم", "Day")} ${entry.dayNumber}${entry.note ? ` · ${entry.note}` : ""}`,
         amount: `${entry.entryType === "earning" ? "+" : "-"}$${entry.amountUsd}`,
+        entryType: entry.entryType,
         type: "earning",
       });
     });
@@ -210,14 +212,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
               ) : (
                 <div className="font-bold">
                   {t(
-                    `تذكير اليوم ${activeDay}: لديكِ ${stats.todayPending} خطوات متبقية لإنجازها اليوم.`,
+                    `تذكير اليوم ${activeDay}: لديك ${stats.todayPending} خطوات متبقية لإنجازها اليوم.`,
                     `Day ${activeDay} Reminder: ${stats.todayPending} steps left to finish today.`
                   )}
                 </div>
               )}
               <div className="text-xs text-amber-800 dark:text-amber-200/90">
                 {t(
-                  "ابدئي بأقصر مهمة الآن للحفاظ على الزخم وتحديث نسبة الإنجاز.",
+                  "ابدأ بأقصر مهمة الآن للحفاظ على الزخم وتحديث نسبة الإنجاز.",
                   "Start with the shortest task right now to keep your streak moving."
                 )}
               </div>
@@ -228,7 +230,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab("plan")}
-              className="px-3.5 py-2 min-h-[38px] bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="px-3.5 py-2 min-h-[38px] bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t("تنفيذ خطوات اليوم", "Open Today's Steps")}
             </button>
@@ -236,7 +238,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               type="button"
               onClick={dismissReminderToday}
               aria-label={t("تجاهل التذكير لليوم", "Dismiss reminder for today")}
-              className="p-2 text-amber-700 dark:text-amber-300 hover:text-amber-950 cursor-pointer"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-amber-700 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -248,25 +250,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <section className="bg-gradient-to-l from-teal-800 via-teal-700 to-emerald-700 text-white rounded-2xl p-6 md:p-8 shadow-sm animate-slide-up">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm font-medium text-teal-100">
-                {greetingName} · {t("خطة 3 أيام برأس مال 0–5$", "3-Day Plan · $0–$5 Capital")}
-              </div>
-              <button
-                type="button"
-                onClick={toggleLang}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                aria-label={t("تغيير اللغة إلى الإنجليزية", "Switch language to Arabic")}
-              >
-                <Languages className="w-3.5 h-3.5" />
-                {lang === "ar" ? "English (EN)" : "العربية (AR)"}
-              </button>
+            <div className="text-sm font-medium text-teal-100">
+              {greetingName} · {t("خطة 3 أيام برأس مال 0–5$", "3-Day Plan · $0–$5 Capital")}
             </div>
 
             <h1 className="text-2xl md:text-3xl font-bold leading-snug text-white">
               {activePlan
                 ? activePlan.planTitle
-                : t("ابدئي خطة عملك السريعة خلال 3 أيام", "Launch your focused 3-day earning plan")}
+                : t("ابدأ خطة عملك السريعة خلال 3 أيام", "Launch your focused 3-day earning plan")}
             </h1>
 
             {activePlan ? (
@@ -281,7 +272,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             ) : (
               <p className="text-sm md:text-base text-teal-50/90 leading-relaxed">
                 {t(
-                  "حددي مبلغ مصاريفك العاجلة وسنبني لكِ جدول مهام من 3 أيام عبر منصات موثوقة مجانية البدء.",
+                  "حدد مبلغ مصاريفك العاجلة وسنبني لك جدول مهام من 3 أيام عبر منصات موثوقة مجانية البدء.",
                   "Set your urgent target amount and get an actionable 3-day schedule using verified $0–$5 platforms."
                 )}
               </p>
@@ -291,7 +282,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab(activePlan ? "plan" : "new")}
-                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-white text-teal-900 font-bold text-sm rounded-xl hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-white text-teal-900 font-bold text-sm rounded-xl hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>
                   {activePlan
@@ -304,7 +295,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab("studios")}
-                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-white/15 hover:bg-white/25 text-white font-semibold text-sm rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-white/15 hover:bg-white/25 text-white font-semibold text-sm rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Layers className="w-4 h-4" />
                 <span>{t("استكشاف الاستوديوهات الـ 24", "Open 24 Studios")}</span>
@@ -357,19 +348,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </section>
 
       {/* 2. 4 Stat Cards */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
         <StatCard
-          icon={<CircleDollarSign className="w-4 h-4 text-emerald-600" />}
+          icon={<CircleDollarSign className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
           label={t("إجمالي الأرباح", "Total Earnings")}
           value={`$${stats.earned}`}
           valueClassName="text-emerald-700 dark:text-emerald-400"
           subtitle={t("المسجل في السجل", "Logged in ledger")}
         />
         <StatCard
-          icon={<Target className="w-4 h-4 text-amber-600" />}
+          icon={<Target className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
           label={t("المتبقي للهدف", "Remaining")}
           value={`$${stats.remaining}`}
-          valueClassName="text-amber-600 dark:text-amber-400"
+          valueClassName="text-amber-700 dark:text-amber-400"
           subtitle={
             activePlan
               ? `${t("من أصل", "Out of")} $${activePlan.targetAmount}`
@@ -382,7 +373,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           value={
             <>
               {stats.completedSteps}
-              <span className="text-sm font-normal text-slate-400">/{stats.totalSteps}</span>
+              <span className="text-sm font-normal text-slate-500 dark:text-slate-400">/{stats.totalSteps}</span>
             </>
           }
           valueClassName="text-teal-700 dark:text-teal-400"
@@ -396,18 +387,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
         />
       </section>
 
-      {/* 3. Quick Actions Grid (4 gradient actions) */}
+      {/* 3. Quick Actions Grid (cohesive teal/emerald/slate palette) */}
       <section className="space-y-3">
         <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
           {t("إجراءات سريعة", "Quick Actions")}
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
           <QuickAction
             icon={<PlusCircle className="w-5 h-5" />}
             trailingIcon={<ArrowDir className="w-4 h-4 opacity-80" />}
             label={t("خطة جديدة", "New Plan")}
             description={t("أنشئ خطة 3 أيام جديدة برأس مال $0–$5", "Build a new $0–$5 3-day plan")}
-            gradient="from-teal-500 to-teal-700"
+            gradient="from-teal-700 to-teal-900"
             onClick={() => onNavigateTab("new")}
           />
           <QuickAction
@@ -415,15 +406,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
             trailingIcon={<ArrowDir className="w-4 h-4 opacity-80" />}
             label={t("تسجيل ربح", "Log Earning")}
             description={t("أضف دخلاً أو مصروفاً وصدّر التقرير", "Record earnings & export PDF")}
-            gradient="from-emerald-500 to-emerald-700"
+            gradient="from-emerald-700 to-teal-800"
             onClick={() => onNavigateTab("ledger")}
           />
           <QuickAction
             icon={<Compass className="w-5 h-5" />}
             trailingIcon={<ArrowDir className="w-4 h-4 opacity-80" />}
             label={t("مسار المهارات", "Skills Path")}
-            description={t("طابِق مهاراتك واستكشف خرائط جوجل", "Match skills & learning tracks")}
-            gradient="from-blue-500 to-blue-700"
+            description={t("طابِق مهاراتك واستكشف خرائط التعلّم", "Match skills & learning tracks")}
+            gradient="from-slate-700 to-slate-900"
             onClick={() => onNavigateTab("skills")}
           />
           <QuickAction
@@ -431,7 +422,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             trailingIcon={<ArrowDir className="w-4 h-4 opacity-80" />}
             label={t("اسأل المرشد", "Ask Coach")}
             description={t("اسأل عن أي منصة أو اطلب خطة لمهاراتك", "Ask about platforms or your skills")}
-            gradient="from-purple-500 to-purple-700"
+            gradient="from-cyan-800 to-slate-900"
             onClick={() => onNavigateTab("assistant")}
           />
         </div>
@@ -439,7 +430,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* 4. Today's Progress Bar + 12 Achievements */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-5 card p-6 space-y-4">
+        <section className="lg:col-span-5 lg:sticky lg:top-20 card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -449,67 +440,72 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {t("نسبة المهام المنجزة لليوم الحالي", "Completed tasks for the active day")}
               </p>
             </div>
-            <span className="text-lg font-bold font-mono-num text-teal-700 dark:text-teal-400">
+            <span className="text-lg font-bold font-mono-num text-teal-700 dark:text-teal-400 shrink-0">
               {stats.todayPct}%
             </span>
           </div>
 
           <ProgressBar percentage={stats.todayPct} />
 
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="font-mono-num">
               {stats.todayDone} / {stats.todayTotal} {t("مهمة منجزة", "tasks completed")}
             </span>
             <button
               type="button"
               onClick={() => onNavigateTab("plan")}
-              className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+              className="font-semibold text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t("فتح مهام اليوم", "Open today's tasks")}
             </button>
           </div>
 
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-4 text-xs">
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <button
               type="button"
               onClick={() => onNavigateTab("directory")}
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 text-start transition-colors cursor-pointer"
             >
-              <Globe className="w-3.5 h-3.5" />
-              {t("دليل 30+ منصة موثوقة", "30+ Trusted Platforms")}
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {t(
+                  `دليل ${TRUSTED_PLATFORMS.length} منصة موثوقة`,
+                  `${TRUSTED_PLATFORMS.length} Trusted Platforms`
+                )}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab("skills")}
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 text-start transition-colors cursor-pointer"
             >
-              <Compass className="w-3.5 h-3.5" />
-              {t("خريطة المهارات والتعلّم", "Skills Roadmap")}
+              <Compass className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t("خريطة المهارات والتعلّم", "Skills Roadmap")}</span>
             </button>
             {onOpenStudio && (
               <>
                 <button
                   type="button"
                   onClick={() => onOpenStudio("youtubeAi")}
-                  className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 text-start transition-colors cursor-pointer"
                 >
-                  <Layers className="w-3.5 h-3.5" />
-                  {t("استوديو يوتيوب + AI", "YouTube + AI Studio")}
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t("استوديو يوتيوب + AI", "YouTube + AI Studio")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio("domains")}
-                  className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 text-start transition-colors cursor-pointer"
                 >
-                  <Globe className="w-3.5 h-3.5" />
-                  {t("استوديو الدومينات (Sedo/Flippa)", "Domains (Sedo/Flippa)")}
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t("استوديو الدومينات (Sedo/Flippa)", "Domains (Sedo/Flippa)")}</span>
                 </button>
               </>
             )}
           </div>
 
           {/* Comprehensive Data Export Center */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-700 space-y-2.5">
             <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
               {t("التصدير والنسخ الاحتياطي الشامل", "Full Export & Backup")}
             </div>
@@ -519,7 +515,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 onClick={() =>
                   exportAllDataAsJson(plans, activePlan, steps, earnings, unlockedAchievements)
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-slate-900 dark:bg-slate-700 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-slate-900 dark:bg-slate-700 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 {t("تصدير JSON الشامل", "Export JSON")}
@@ -527,7 +523,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => exportPlansAndEarningsCsv(plans, activePlan, earnings)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 {t("تصدير CSV", "Export CSV")}
@@ -535,7 +531,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 {t("تقرير PDF", "PDF Report")}
@@ -571,26 +567,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* 5. Recent Activity + Your Plans (Last 4) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-6 card overflow-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <section className="lg:col-span-6 card overflow-hidden flex flex-col">
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center gap-2 min-w-0">
+              <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                 {t("النشاط الأخير (آخر 5 عمليات)", "Recent Activity (Last 5)")}
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigateTab("ledger")}
-              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               {t("سجل الأرباح", "Full Ledger")}
             </button>
           </div>
 
           {recentActivities.length === 0 ? (
-            <div className="p-6 text-center space-y-3">
+            <div className="p-6 flex-1 flex flex-col items-center justify-center text-center space-y-3">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {t(
                   "لم تُسجّل حركات مالية أو خطوات منجزة بعد. ابدأ بأول خطوة في خطتك!",
@@ -600,7 +596,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab(activePlan ? "plan" : "new")}
-                className="px-4 py-2 bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 cursor-pointer"
+                className="px-4 py-2 min-h-[38px] bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {activePlan ? t("الانتقال لخطتي", "Go to My Plan") : t("إنشاء خطة", "Create Plan")}
               </button>
@@ -618,7 +614,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     </div>
                   </div>
                   {item.amount ? (
-                    <span className="text-sm font-bold font-mono-num text-emerald-700 dark:text-emerald-400 shrink-0">
+                    <span
+                      className={`text-sm font-bold font-mono-num shrink-0 ${
+                        item.entryType === "capital"
+                          ? "text-rose-700 dark:text-rose-400"
+                          : "text-emerald-700 dark:text-emerald-400"
+                      }`}
+                    >
                       {item.amount}
                     </span>
                   ) : (
@@ -630,29 +632,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </section>
 
-        <section className="lg:col-span-6 card overflow-hidden">
+        <section className="lg:col-span-6 card overflow-hidden flex flex-col">
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
               {t("خططك المحفوظة (آخر 4)", "Your Plans (Latest 4)")}
             </h2>
             <button
               type="button"
               onClick={() => onNavigateTab("new")}
-              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               + {t("خطة جديدة", "New Plan")}
             </button>
           </div>
 
           {plans.length === 0 ? (
-            <div className="p-6 text-center space-y-3">
+            <div className="p-6 flex-1 flex flex-col items-center justify-center text-center space-y-3">
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {t("لا توجد خطط محفوظة بعد.", "No saved plans yet.")}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab("new")}
-                className="px-4 py-2 bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 cursor-pointer"
+                className="px-4 py-2 min-h-[38px] bg-teal-700 text-white text-xs font-semibold rounded-lg hover:bg-teal-800 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {t("بناء أول خطة", "Build First Plan")}
               </button>
@@ -675,12 +677,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         : "hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                         {p.planTitle}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        {p.expenseLabel} · ${p.capitalBudget} {t("رأس مال", "capital")} ·{" "}
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {p.expenseLabel} ·{" "}
+                        <span className="font-mono-num">${p.capitalBudget}</span>{" "}
+                        {t("رأس مال", "capital")} ·{" "}
                         {p.status === "completed" ? t("مكتملة", "Completed") : t("نشطة", "Active")}
                       </div>
                     </div>

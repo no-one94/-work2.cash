@@ -60,26 +60,19 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({
     <button
       type="button"
       onClick={onSelect}
-      className={`group relative text-start rounded-xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 min-h-[126px] ${
+      className={`group relative h-full text-start rounded-xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 min-h-[126px] ${
         isUnlocked
           ? "bg-gradient-to-br from-amber-50 via-white to-orange-50/70 dark:from-amber-950/50 dark:via-slate-900 dark:to-orange-950/35 border-amber-300 dark:border-amber-700/80 shadow-sm hover:border-amber-400"
-          : "bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-85 hover:opacity-100 hover:border-slate-300 dark:hover:border-slate-700"
+          : "bg-slate-50/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-90 hover:opacity-100 hover:border-slate-300 dark:hover:border-slate-700"
       }`}
     >
-      {isNewlyEarned && isUnlocked && (
-        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 animate-fade-in">
-          <Sparkles className="w-3 h-3" />
-          {t("جديد!", "New!")}
-        </span>
-      )}
-
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2.5 w-full">
         <div className="flex items-center gap-3 min-w-0">
           <div
-            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${
               isUnlocked
-                ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm"
-                : "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
+                ? "bg-gradient-to-br from-amber-600 to-orange-600 text-white shadow-sm"
+                : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
             }`}
           >
             <Icon className="w-5 h-5" />
@@ -95,11 +88,18 @@ export const BadgeCard: React.FC<BadgeCardProps> = ({
           </div>
         </div>
 
-        {!isUnlocked && (
-          <Lock
-            className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1"
-            aria-label={t("مقفلة", "Locked")}
-          />
+        {isNewlyEarned && isUnlocked ? (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0 animate-fade-in">
+            <Sparkles className="w-3 h-3" />
+            {t("جديد", "New")}
+          </span>
+        ) : (
+          !isUnlocked && (
+            <Lock
+              className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1"
+              aria-label={t("مقفلة", "Locked")}
+            />
+          )
         )}
       </div>
 
